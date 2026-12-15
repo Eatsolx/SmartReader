@@ -47,20 +47,9 @@ jobs:
       - if: runner.os == 'Linux'
         run: bash tests/native/linux-smoke.sh
       - if: runner.os == 'Windows'
+        name: Open Markdown in WebView2 and quit
         shell: pwsh
-        run: |
-          $app = Start-Process 'src-tauri/target/release/smartreader-next.exe' -ArgumentList 'README.md' -PassThru
-          try {
-            $deadline = (Get-Date).AddSeconds(30)
-            while (!$app.HasExited -and $app.MainWindowHandle -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline) {
-              Start-Sleep -Milliseconds 250
-              $app.Refresh()
-            }
-            if ($app.MainWindowHandle -eq [IntPtr]::Zero) { throw 'WebView2 did not show the reader window' }
-            if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode) { throw 'Reader did not close cleanly' }
-          } finally {
-            if (!$app.HasExited) { $app.Kill() }
-          }
+        run: ./tests/native/windows-smoke.ps1
       - if: runner.os == 'macOS'
         run: ditto -c -k --keepParent "src-tauri/target/release/bundle/macos/SmartReader Next.app" SmartReader-mac.zip
       - if: github.event_name != 'pull_request'
