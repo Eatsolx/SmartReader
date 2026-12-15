@@ -25,7 +25,7 @@ cc = "1"
 [dependencies]
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
-rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "tokio"] }
 tauri-plugin-opener = "2"
 serde_json = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
