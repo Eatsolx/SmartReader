@@ -64,7 +64,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: ditto -c -k --keepParent "src-tauri/target/release/bundle/macos/SmartReader Next.app" SmartReader-mac.zip
       - if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: SmartReader-${{ runner.os }}-${{ runner.arch }}
           retention-days: 7
