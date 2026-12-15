@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "targets": ["deb", "rpm"],
+    "linux": {
+      "deb": { "desktopTemplate": "SmartReader.desktop" },
+      "rpm": { "desktopTemplate": "SmartReader.desktop" }
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "name": "smartreader-next",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "A local-first PDF reader and Markdown editor with optional document chat.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "predev": "node scripts/pdf-assets.mjs",
+    "build": "node scripts/pdf-assets.mjs && vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:desktop": "node --experimental-strip-types tests/native/run-desktop-smoke.mjs",
+    "test:ai:desktop": "node --experimental-strip-types tests/native/run-ai-smoke.mjs",
+    "test:ai:live": "node --experimental-strip-types tests/native/run-live-ai-smoke.mjs",
+    "test:library:desktop": "node --experimental-strip-types tests/native/run-library-smoke.mjs",
+    "tauri": "tauri",
+    "desktop": "tauri dev",
+    "package": "tauri build"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@tauri-apps/api": "2.12.5",
+    "katex": "^0.19.1",
+    "markdown-it": "^15.0.3",
+    "pdfjs-dist": "6.5.438",
+    "svelte": "5.58.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@tauri-apps/cli": "2.12.5",
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^22.20.5",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte-check": "4.7.8",
+    "typescript": "5.9.3",
+    "vite": "8.3.8",
+    "vitest": "4.1.12"
+  }
+}

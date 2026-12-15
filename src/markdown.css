@@ -1,0 +1,100 @@
+.safe-markdown {
+  font-size: inherit;
+  overflow-wrap: anywhere;
+  user-select: text;
+  line-height: 1.75;
+  white-space: normal;
+}
+.safe-markdown > div + div {
+  margin-top: 0.85em;
+}
+.safe-markdown h1 {
+  font-size: 1.45em;
+}
+.safe-markdown h2 {
+  font-size: 1.25em;
+}
+.safe-markdown h3 {
+  font-size: 1.15em;
+}
+.safe-markdown img {
+  max-width: 100%;
+}
+.safe-markdown li:has(> input[type='checkbox']) {
+  list-style: none;
+}
+.safe-markdown pre {
+  overflow: auto;
+  line-height: 1.55;
+  background: var(--hover);
+  border-radius: 8px;
+  padding: 12px;
+}
+.safe-markdown pre code {
+  background: none;
+  padding: 0;
+  font-size: 0.9em;
+}
+.agent-tools > summary {
+  color: var(--muted);
+  font-size: 12px;
+}
+.safe-markdown .formula,
+.math-popover .formula {
+  padding: 0 2px;
+  min-height: 0;
+  font-size: 1em;
+  max-width: 100%;
+  text-align: inherit;
+  background: none;
+  cursor: zoom-in;
+  user-select: text;
+  color: inherit;
+}
+.formula.display,
+.math-popover .formula {
+  display: block;
+  width: 100%;
+  overflow: auto;
+  text-align: center;
+}
+.formula .katex-display {
+  margin: 0.55em auto;
+  width: max-content;
+}
+.formula .katex {
+  font-size: 1.12em;
+  white-space: nowrap;
+  text-align: initial;
+}
+.math-popover {
+  margin: auto;
+  max-width: min(92vw, 1000px);
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  padding: 24px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 14px 70px #0002;
+}
+.math-popover::backdrop {
+  background: #0003;
+}
+.math-popover .formula {
+  font-size: 24px;
+  cursor: default;
+}
+.math-popover pre {
+  white-space: pre-wrap;
+  font:
+    13px ui-monospace,
+    monospace;
+  background: var(--hover);
+  padding: 12px;
+  border-radius: 9px;
+  user-select: text;
+}
+.math-popover button {
+  font-size: 13px;
+  padding: 6px 10px;
+}

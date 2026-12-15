@@ -1,0 +1,556 @@
+/* Window surfaces share a palette independent of the PDF canvas. */
+:root {
+  --workspace-bg: #f5f5f7;
+  --workspace-selection: #0676ea;
+  --workspace-line: #00000018;
+  --workspace-tint: #007aff14;
+  --well: #76768016;
+  --bar-height: 52px;
+  --tabs-height: 32px;
+  accent-color: var(--mac-accent);
+}
+:root[data-theme='dark'] {
+  --workspace-bg: #262626;
+  --workspace-selection: #0a68ce;
+  --workspace-line: #ffffff20;
+  --workspace-tint: #64a8ff28;
+  --well: #ffffff16;
+}
+:root[data-window-active='false'] {
+  --workspace-selection: #77777d;
+  --workspace-tint: #77777d18;
+}
+.workspace-chrome {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 80;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+  user-select: none;
+}
+.workspace-chrome:is(
+  .in-library,
+  .preview-bar,
+  .revealed,
+  :has(:focus-visible),
+  .keyboard-mode:focus-within
+) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.workspace-toolbar,
+.workspace-actions,
+.document-tabs,
+.document-tabs-scroll,
+.document-tab,
+.library-tab {
+  display: flex;
+  align-items: center;
+}
+.workspace-toolbar {
+  height: var(--bar-height);
+  padding: 0 14px 0 21px;
+  gap: 10px;
+}
+.workspace-toolbar.native {
+  padding-left: 86px;
+}
+.workspace-chrome.preview-bar {
+  position: relative;
+}
+.preview-bar:not(.multiple) .document-tabs {
+  display: none;
+}
+/* The scroller includes the glass. Page layout reserves space only when inset. */
+.preview-bar ~ .reading-workspace {
+  --chrome-height: var(--bar-height);
+  height: calc(100% - var(--chrome-height));
+}
+.preview-bar.multiple ~ .reading-workspace {
+  --chrome-height: calc(var(--bar-height) + var(--tabs-height));
+}
+.preview-bar ~ .reading-workspace main {
+  overflow: visible;
+}
+.preview-bar ~ .reading-workspace .reader-scroll {
+  top: calc(-1 * var(--chrome-height));
+  scroll-padding-top: var(--chrome-height);
+  overflow-anchor: none;
+}
+.preview-bar .window-location {
+  position: relative;
+  padding-right: 22px;
+  line-height: 17px;
+  font-size: 13px;
+}
+.preview-bar .window-location :is(span, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.preview-bar .window-location small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+}
+.close-single {
+  position: absolute;
+  right: 0;
+  top: 5px;
+  padding: 2px;
+  opacity: 0;
+}
+.window-location:is(:hover, :focus-within) .close-single {
+  opacity: 1;
+}
+.preview-scale .scale-readout {
+  width: 48px;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+.preview-bar .file-actions {
+  order: 1;
+}
+@media (max-width: 880px) {
+  .preview-bar .workspace-toolbar {
+    gap: 6px;
+    padding-right: 6px;
+  }
+  .preview-bar .workspace-actions > button {
+    min-width: 29px;
+    padding: 0 6px;
+  }
+  .preview-bar .file-actions :is(.tool-gap, [aria-label='新建 Markdown'], [aria-label='打开文件']) {
+    display: none;
+  }
+}
+@media (max-width: 670px) {
+  .preview-bar .preview-scale .scale-readout,
+  .preview-bar .file-actions [aria-label='切换外观'] {
+    display: none;
+  }
+  .preview-bar .window-location {
+    padding-right: 0;
+  }
+  .preview-bar .window-location:hover {
+    padding-right: 22px;
+  }
+  .preview-bar .workspace-toolbar.native {
+    padding-left: 80px;
+  }
+}
+.window-location {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.workspace-actions {
+  gap: 1px;
+  padding: 3px;
+  border-radius: 22px;
+}
+.workspace-actions > button {
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  padding: 0 9px;
+  height: 28px;
+  min-width: 34px;
+  width: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.workspace-actions svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.55;
+}
+.workspace-actions .tool-gap {
+  height: 15px;
+  width: 1px;
+  margin: 0 3px;
+  background: var(--mac-hairline);
+}
+.document-tabs {
+  height: var(--tabs-height);
+  gap: 4px;
+  padding: 1px 10px 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.in-library:not(.with-tabs) .document-tabs {
+  display: none;
+}
+.document-tabs-scroll {
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: none;
+  gap: 4px;
+  padding: 1px;
+}
+.document-tab,
+.library-tab {
+  border-radius: 14px;
+  padding: 0 12px;
+  height: 25px;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.document-tab {
+  max-width: 220px;
+  min-width: 92px;
+  padding-right: 5px;
+}
+.document-tab > button:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  padding: 0;
+  height: 100%;
+  background: none;
+}
+.tab-close {
+  opacity: 0.6;
+  padding: 3px;
+}
+.tab-close svg {
+  width: 13px;
+  height: 13px;
+}
+.library-tab svg {
+  width: 15px;
+  height: 15px;
+}
+.document-tab:hover,
+.workspace-actions button:hover,
+.reading-workspace .toolbar button:hover {
+  background: var(--well);
+}
+.document-tab.active,
+.library-tab.active {
+  background: var(--mac-control);
+  color: var(--text);
+  box-shadow: var(--glass-edge);
+}
+.library-page {
+  position: absolute;
+  inset: var(--bar-height) 0 0;
+  z-index: 50;
+  background: var(--surface);
+}
+.workspace-chrome.with-tabs ~ .library-page {
+  top: calc(var(--bar-height) + var(--tabs-height));
+}
+.library-page[hidden],
+.library-active :is(.ai-panel, .ai-launchers, .panel-divider, .document-inspector),
+.reading-workspace.focus-mode :is(.sidebar, .ai-panel, .panel-divider, .document-inspector) {
+  display: none;
+}
+.reading-workspace.library-active main,
+.focus-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+.reading-workspace.focus-mode {
+  --left-panel: 0px;
+  --right-panel: 0px;
+}
+.reading-workspace .sidebar,
+.reading-workspace .ai-panel {
+  padding-top: 0;
+}
+.reading-workspace .sidebar header {
+  padding: 12px 8px 8px 12px;
+}
+.thumbnail .thumbnail-sheet {
+  border: 0;
+  border-radius: 6px;
+  overflow: clip;
+  box-shadow: var(--page-shadow);
+}
+.thumbnail.selected .thumbnail-sheet {
+  outline: 2px solid var(--mac-accent);
+  outline-offset: 2px;
+}
+.thumbnail.selected .thumbnail-number {
+  color: white;
+  border-radius: 10px;
+  padding: 1px 8px;
+  background: var(--workspace-selection);
+}
+.reading-workspace .toolbar,
+.editor-shell .note-tools,
+.leave-focus,
+.quote-to-chat,
+.workspace-notice {
+  border-radius: 24px;
+  border: 0;
+}
+.reading-workspace .toolbar {
+  padding: 5px 9px;
+}
+.reading-workspace .toolbar .icon-button,
+.editor-shell .note-tools button {
+  border-radius: 15px;
+}
+.reading-workspace .toolbar .icon-button.active,
+.editor-shell .note-tools button[aria-pressed='true'] {
+  color: var(--mac-accent);
+  background: var(--workspace-tint);
+}
+.page-control input {
+  background: var(--well);
+  text-align: center;
+  border-radius: 7px;
+}
+.zoom-slider {
+  accent-color: var(--mac-accent);
+}
+.workspace-notice,
+.leave-focus {
+  position: fixed;
+  z-index: 90;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  max-width: 80vw;
+  top: 88px;
+}
+.leave-focus {
+  top: 8px;
+  font-size: 12px;
+}
+.workspace-notice button {
+  margin-left: 12px;
+  color: var(--mac-accent);
+}
+.document-inspector {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--right-panel);
+  padding: 18px;
+  background: var(--workspace-bg);
+  border-left: 1px solid var(--workspace-line);
+  overflow: auto;
+  z-index: 40;
+}
+.document-inspector h2 {
+  font-size: 15px;
+  line-height: 1.4;
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+}
+.document-inspector dl,
+.settings-group,
+.settings-shell .opencode-settings,
+.settings-shell .provider-form {
+  border-radius: 14px;
+  border: 1px solid var(--workspace-line);
+  padding: 0 14px;
+  background: var(--mac-panel);
+}
+.document-inspector dl {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  font-size: 12px;
+}
+.document-inspector dt {
+  color: var(--muted);
+}
+.document-inspector :is(dt, dd) {
+  margin: 0;
+  padding: 11px 0;
+  overflow-wrap: anywhere;
+}
+.document-inspector :is(dt, dd):nth-child(n + 3) {
+  border-top: 1px solid var(--workspace-line);
+}
+.document-inspector button,
+.settings-group button {
+  color: var(--mac-accent);
+  padding: 5px;
+}
+.settings-dialog,
+dialog.ai-consent,
+.library-shade .library-confirm,
+.composer-preview,
+dialog.edit-proposal {
+  border: 0;
+  border-radius: 21px;
+  box-shadow: var(--glass-edge), var(--mac-shadow);
+  background: var(--mac-panel);
+}
+.settings-dialog {
+  width: min(790px, calc(100vw - 36px));
+  height: min(645px, calc(100vh - 40px));
+}
+.settings-shell .settings-nav {
+  width: clamp(150px, 25vw, 188px);
+  padding: 20px 10px 14px;
+}
+.settings-shell .settings-nav h2 {
+  margin: 0 10px 20px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.settings-shell .settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.settings-nav svg {
+  background: #1686f6;
+  color: #fff;
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 6px;
+  box-shadow:
+    inset 0 1px 2px #fff5,
+    0 1px 2px #0001;
+}
+.settings-nav button:nth-of-type(2) svg {
+  background: #888891;
+}
+.settings-nav button:nth-of-type(3) svg {
+  background: #31ae63;
+}
+.settings-shell .settings-nav button.active {
+  color: white;
+  background: var(--workspace-selection);
+}
+.settings-nav .settings-done {
+  justify-content: space-between;
+}
+.settings-shell .settings-content {
+  background: var(--workspace-bg);
+  padding: 22px;
+}
+.settings-content h3 {
+  font-weight: 600;
+  margin-bottom: 22px;
+}
+.settings-content h4 {
+  margin: 18px 0 8px 3px;
+}
+.settings-shell .opencode-settings,
+.settings-shell .provider-form {
+  padding: 14px;
+}
+.settings-shell .provider-form {
+  gap: 10px;
+}
+.settings-content .preference-row {
+  font-size: 13px;
+  min-height: 46px;
+  padding: 12px 0;
+  border-color: var(--workspace-line);
+}
+.settings-content .preference-row:last-child {
+  border: 0;
+}
+.settings-content .preference-row select {
+  width: auto;
+}
+.preference-row input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  margin: 0;
+  background: #8886;
+  border-radius: 11px;
+  width: 34px;
+  height: 20px;
+  padding: 2px;
+  cursor: pointer;
+}
+.preference-row input[type='checkbox']::after {
+  content: '';
+  display: block;
+  height: 16px;
+  width: 16px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 4px #0003;
+}
+.preference-row input:checked {
+  background: var(--mac-accent);
+}
+.preference-row input:checked::after {
+  transform: translateX(14px);
+}
+.settings-group {
+  margin-bottom: 18px;
+}
+.settings-group.privacy {
+  padding-block: 14px;
+}
+.settings-group p {
+  line-height: 1.5;
+  font-size: 12px;
+}
+.settings-group button {
+  margin-top: 8px;
+}
+.settings-content .preset-add {
+  margin: 0 0 12px;
+}
+.settings-shell .settings-content :is(input:not([type='checkbox']), select) {
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--well);
+  border: 1px solid transparent;
+  box-shadow: none;
+  color: var(--text);
+}
+.settings-shell .settings-content :is(input:not([type='checkbox']), select):focus-visible {
+  outline: 3px solid var(--workspace-tint);
+  border-color: var(--mac-accent);
+}
+.settings-content .preset-add button,
+.settings-content .settings-actions button[type='submit'],
+.library-shade .library-welcome .primary,
+.ai-consent button:last-child:not(.destructive-button) {
+  color: #fff;
+  border: 0;
+  border-radius: 18px;
+  padding: 6px 15px;
+  background: var(--workspace-selection);
+  box-shadow:
+    inset 0 1px 1px #ffffff40,
+    0 1px 2px #0001;
+}
+.ai-consent button,
+.library-confirm button,
+.settings-actions button {
+  border-radius: 16px;
+}
+@media (max-width: 760px) {
+  .workspace-actions > button {
+    padding: 0 6px;
+    min-width: 28px;
+  }
+  .settings-shell .settings-content {
+    padding: 16px;
+  }
+  .reading-workspace .sidebar header {
+    padding-inline: 5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-chrome {
+    transition: none;
+  }
+}

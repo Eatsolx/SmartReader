@@ -1,0 +1,517 @@
+/* Opaque by default. Native and raster lenses opt in after attaching. */
+:root {
+  --lens-color: #fff;
+  --gloss: #ffffff77;
+  --glint: #fff;
+  --rim: #fff;
+  --shade-edge: #53658029;
+  --glass-edge:
+    inset 0 1px 1px var(--rim), inset 0 -1px 1px #ffffff30, 0 0 0 0.5px var(--shade-edge), 0 2px 5px #1c355311;
+  --floating-shadow: var(--glass-edge), 0 6px 20px #13284519;
+  --glass-blur: none;
+  --edge-blur: none;
+  --glass: var(--mac-control);
+  --pane: var(--workspace-bg);
+  --chat-pane: var(--workspace-bg);
+  --popover: var(--mac-control);
+  --spring: cubic-bezier(0.22, 1.45, 0.34, 1);
+}
+:root[data-theme='dark'] {
+  --lens-color: #323232;
+  --glass-saturation: 85%;
+  --edge-saturation: 100%;
+  --gloss: #ffffff0b;
+  --glint: #ffffff20;
+  --rim: #ffffff27;
+  --shade-edge: #0004;
+  --glass-edge:
+    inset 0 1px 1px var(--rim), inset 0 -1px 1px #ffffff0b, 0 0 0 0.5px var(--shade-edge), 0 2px 5px #0002;
+  --floating-shadow: var(--glass-edge), 0 5px 16px #0003;
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) and
+  (color: color-mix(in srgb, black, white)) {
+  :root:not([data-glass='solid']) {
+    --density: 52%;
+    --glass-blur: saturate(var(--glass-saturation, 140%)) blur(12px);
+    --edge-blur: saturate(var(--edge-saturation, 145%)) blur(5px);
+    --glass: color-mix(in srgb, var(--lens-color) var(--density), transparent);
+    --pane: color-mix(in srgb, var(--surface) var(--density), transparent);
+    --chat-pane: color-mix(in srgb, var(--workspace-bg) 80%, transparent);
+    --popover: color-mix(in srgb, var(--mac-control) 83%, transparent);
+  }
+  :root[data-glass='clear'] {
+    --density: 22%;
+    --chat-pane: color-mix(in srgb, var(--workspace-bg) 68%, transparent);
+    --glass-blur: saturate(var(--glass-saturation, 150%)) blur(7px);
+    --edge-blur: saturate(var(--edge-saturation, 155%)) blur(3px);
+  }
+}
+
+/* Only macOS has a behind-window material. Elsewhere keep the solid surface. */
+:root[data-window-backdrop],
+:root[data-window-backdrop] body,
+:root[data-window-backdrop] #app {
+  background: transparent;
+}
+/* Keep a little desktop light in the frame, but keep it out of page gaps. */
+:root[data-window-backdrop][data-theme='dark'] {
+  background: #080808bf;
+}
+.library-page,
+.library-page .library-layout,
+.reading-workspace:not(.library-active) main,
+.reading-workspace .editor-shell,
+.reading-workspace .reader-scroll {
+  background: transparent;
+}
+.reading-workspace.focus-mode .reader-scroll,
+[data-theme='dark'] .reader-scroll:has(.document) {
+  background: var(--reader);
+}
+.library-layout:not(.unattached) .library-content,
+.editor-host {
+  background: var(--surface);
+}
+.library-layout:not(.unattached) .library-content {
+  border-radius: 20px 0 0;
+  margin-left: 10px;
+}
+.library-layout.inspecting .library-content {
+  border-top-right-radius: 20px;
+}
+
+/* Fallback for solid mode and editors with a floating title bar. */
+.workspace-chrome:not(.in-library)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: var(--pane);
+  background: color-mix(in srgb, var(--pane), var(--surface) 55%);
+  -webkit-backdrop-filter: var(--edge-blur);
+  backdrop-filter: var(--edge-blur);
+  mask-image: linear-gradient(#000 calc(100% - 8px), transparent);
+}
+.workspace-chrome .window-location small {
+  color: color-mix(in srgb, var(--text) 72%, transparent);
+}
+.workspace-chrome .document-tabs {
+  color: color-mix(in srgb, var(--text) 78%, transparent);
+}
+
+/* The rounded lip keeps a sharper view of the backdrop than the frosted
+   centre. Both are behind the label, and never intercept window dragging. */
+.lens {
+  position: relative;
+  isolation: isolate;
+  box-shadow: var(--glass-edge);
+}
+.lens::before,
+.lens::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.lens::before {
+  inset: 2px;
+  background:
+    radial-gradient(68px 40px at var(--light, -100px -100px), var(--gloss), transparent),
+    linear-gradient(165deg, var(--gloss), transparent 60%), var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+.lens::after {
+  background:
+    radial-gradient(78px 46px at var(--light, 22% 0%), var(--glint), transparent),
+    linear-gradient(153deg, var(--rim), transparent 36% 70%, var(--gloss));
+  box-shadow:
+    inset 0 0 0 1px var(--gloss),
+    inset 0 -2px 3px var(--shade-edge);
+  padding: 2px;
+  -webkit-backdrop-filter: var(--edge-blur);
+  backdrop-filter: var(--edge-blur);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.workspace-actions.lens,
+.reading-workspace .toolbar.lens,
+.editor-shell .note-tools.lens {
+  background: transparent;
+  border: 0;
+}
+.reading-workspace .toolbar.lens,
+.editor-shell .note-tools.lens,
+.writing-well.lens {
+  box-shadow: var(--floating-shadow);
+}
+/* Floating controls can sit directly over ink, including scanned white
+   paper in dark mode. Keep a contrast floor even in software renderers. */
+.toolbar.lens::before,
+.note-tools.lens::before {
+  background-color: color-mix(in srgb, var(--glass), var(--lens-color) 64%);
+}
+.workspace-chrome.multiple .document-tabs {
+  background: linear-gradient(color-mix(in srgb, var(--workspace-bg) 58%, transparent) 74%, transparent);
+}
+/* Fade only the part of the page that scrolls under the controls. Filtering
+   the brightness of the bar itself would also recolor the bare margins. */
+:root[data-window-backdrop] .preview-bar ~ .reading-workspace .reader-scroll {
+  mask-image: linear-gradient(#0006, #0008 calc(var(--chrome-height) - 24px), #000 var(--chrome-height));
+}
+:root[data-window-backdrop] .preview-bar::before {
+  background: transparent;
+  -webkit-backdrop-filter: blur(11px);
+  backdrop-filter: blur(11px);
+  mask-image: linear-gradient(#000 calc(100% - 7px), transparent);
+}
+:root[data-window-backdrop] .preview-bar .document-tabs {
+  background: transparent;
+}
+.writing-well.lens {
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+}
+.workspace-actions button[aria-pressed='true'],
+.workspace-actions button[aria-pressed='true']:hover {
+  color: var(--workspace-selection);
+  background: color-mix(in srgb, var(--mac-accent) 15%, transparent);
+  box-shadow: inset 0 1px 1px var(--gloss);
+}
+[data-theme='dark'] .workspace-actions button[aria-pressed='true'] {
+  color: #71bbff;
+}
+.lens > button,
+.settings-nav button,
+.library-nav button,
+.compose-controls button {
+  transition:
+    scale 0.3s var(--spring),
+    background-color 0.16s ease;
+}
+.lens > button:enabled:active,
+.settings-nav button:enabled:active,
+.library-nav button:enabled:active,
+.compose-controls button:enabled:active {
+  scale: 0.93;
+  transition-duration: 80ms;
+}
+
+/* Inset panes stay within the existing splitter bounds. */
+.reading-workspace :is(.sidebar, .ai-panel, .document-inspector),
+.library-layout .library-nav,
+.library-layout .library-detail,
+.reading-workspace .editor-shell nav,
+.settings-shell .settings-nav {
+  border: 0;
+  border-radius: 21px;
+  background: var(--pane);
+  box-shadow: var(--glass-edge);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+/* Navigation can show the native backing directly. Long responses and small
+   Agent step labels need a steadier surface, even with clear glass. */
+:root[data-window-backdrop] :is(.reading-workspace, .library-layout) {
+  --pane: transparent;
+}
+:root[data-window-backdrop][data-theme='dark'] :is(.reading-workspace, .library-layout) {
+  --pane: color-mix(in srgb, var(--workspace-bg) 60%, transparent);
+}
+:root[data-window-backdrop] :is(.sidebar, .ai-panel, .document-inspector, .library-nav, .library-detail) {
+  --muted: color-mix(in srgb, var(--text) 82%, transparent);
+}
+.reading-workspace .sidebar {
+  left: 8px;
+  bottom: 8px;
+  width: calc(var(--left-panel) - 16px);
+}
+.reading-workspace :is(.ai-panel, .document-inspector) {
+  right: 8px;
+  bottom: 8px;
+  width: calc(var(--right-panel) - 16px);
+}
+.reading-workspace .editor-shell nav {
+  margin: 8px;
+  width: calc(var(--left-panel) - 16px);
+}
+.library-layout .library-detail {
+  margin: 6px 10px 10px;
+}
+.settings-shell .settings-nav {
+  margin: 9px;
+}
+.settings-dialog .settings-shell .settings-content {
+  border-radius: 20px 0 0 20px;
+}
+.reading-workspace .ai-panel {
+  background: var(--chat-pane);
+  --muted: color-mix(in srgb, var(--text) 78%, transparent);
+}
+/* SwiftUI draws controls at their final coordinates; fade the pane in place. */
+.reading-workspace :is(.sidebar, .ai-panel, .document-inspector, .editor-shell nav) {
+  transition:
+    opacity 0.16s ease-out,
+    background-color 0.16s ease;
+}
+@starting-style {
+  .reading-workspace :is(.sidebar, .ai-panel, .document-inspector, .editor-shell nav) {
+    opacity: 0;
+  }
+}
+.reader-scroll,
+.library-content,
+.editor-host,
+.settings-content,
+.writing-well {
+  transition: background-color 0.16s ease;
+}
+.reading-workspace .ai-panel .chat-header {
+  padding-inline: 14px 10px;
+}
+.reading-workspace .ai-panel .chat-header > button {
+  border-radius: 20px;
+}
+.ai-panel .chat-compose {
+  padding-inline: 12px;
+}
+.ai-panel .compose-controls .send-button:enabled:not(.stop) {
+  background: var(--workspace-selection);
+  color: white;
+}
+.ai-panel .writing-well .source-chip {
+  border-radius: 12px;
+  background: var(--well);
+}
+
+/* Both two-way switches share a single sliding thumb. */
+.reading-workspace .sidebar-tabs,
+.compose-tray .chat-mode {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0;
+  padding: 2px;
+  background: var(--well);
+  border-radius: 20px;
+  box-shadow: var(--mac-inset);
+}
+:is(.sidebar-tabs, .chat-mode)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 2px auto 2px 2px;
+  width: calc(50% - 2px);
+  border-radius: inherit;
+  background: linear-gradient(155deg, var(--gloss), transparent), var(--mac-control);
+  box-shadow: var(--glass-edge);
+  transition:
+    translate 0.32s var(--spring),
+    scale 0.24s var(--spring);
+}
+:is(.sidebar-tabs, .chat-mode):has(
+    > button:last-child:is([aria-selected='true'], [aria-pressed='true'])
+  )::before {
+  translate: 100%;
+}
+:is(.sidebar-tabs, .chat-mode):active::before {
+  scale: 1.09 1.06;
+}
+.reading-workspace
+  :is(.sidebar-tabs, .chat-mode)
+  button:is(:hover, [aria-selected='true'], [aria-pressed='true']) {
+  color: var(--text);
+  background: transparent;
+}
+.reading-workspace :is(.sidebar-tabs, .chat-mode) button {
+  border-radius: inherit;
+}
+.preference-row input[type='checkbox'] {
+  transition: background-color 0.18s;
+  box-shadow: var(--mac-inset);
+}
+.preference-row input[type='checkbox']::after {
+  transition:
+    transform 0.32s var(--spring),
+    scale 0.22s var(--spring);
+  box-shadow:
+    inset 0 -1px 2px #24395724,
+    0 1px 4px #0003;
+}
+.preference-row input[type='checkbox']:active::after {
+  scale: 1.25 1.16;
+}
+
+/* Menus need denser material above text and detailed figures. */
+:root
+  :is(
+    .search-panel,
+    .more-menu,
+    .zoom-popover,
+    .quote-to-chat,
+    .workspace-notice,
+    .leave-focus,
+    .session-menu,
+    .slash-menu,
+    .chat-history,
+    .message-actions,
+    .library-context,
+    .library-import-menu,
+    dialog.ai-consent,
+    dialog.library-confirm,
+    dialog.composer-preview,
+    dialog.edit-proposal,
+    dialog.password-dialog,
+    .loading-card,
+    .region-hint,
+    .region-cancel
+  ) {
+  background: var(--popover);
+  box-shadow: var(--floating-shadow);
+  border: 0;
+  border-radius: 16px;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+dialog.settings-dialog {
+  border-radius: 27px;
+  background: var(--pane);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+dialog::backdrop {
+  -webkit-backdrop-filter: var(--edge-blur);
+  backdrop-filter: var(--edge-blur);
+}
+@media (max-width: 800px) {
+  .reading-workspace :is(.ai-panel, .document-inspector) {
+    right: 4px;
+    width: calc(var(--right-panel) - 8px);
+  }
+  .reading-workspace .ai-panel .chat-compose {
+    margin: 0;
+    padding-inline: 8px;
+  }
+  .reading-workspace .sidebar header {
+    gap: 0;
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 650px) {
+  .library-layout .library-detail {
+    background: var(--workspace-bg);
+    margin: 0 0 0 10px;
+  }
+  .library-layout.inspecting:has(.library-detail:not(.library-multiple)) .library-content {
+    visibility: hidden;
+  }
+}
+/* Opt out explicitly: some WebKit versions treat even a negated query
+   for an unknown media feature as non-matching. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root[data-glass] {
+    --glass-blur: none;
+    --edge-blur: none;
+    --glass: var(--mac-control);
+    --pane: var(--workspace-bg);
+    --chat-pane: var(--workspace-bg);
+    --popover: var(--mac-control);
+  }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  :root[data-glass] {
+    --shade-edge: currentColor;
+  }
+  .lens,
+  .sidebar-tabs,
+  .chat-mode,
+  .settings-dialog,
+  .preference-row input[type='checkbox'] {
+    outline: 1px solid currentColor;
+  }
+}
+@media (forced-colors: active) {
+  .preference-row input[type='checkbox'] {
+    appearance: auto;
+  }
+  .preference-row input[type='checkbox']::after {
+    content: none;
+  }
+  :is(.sidebar-tabs, .chat-mode) button:is([aria-selected='true'], [aria-pressed='true']) {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* Raster lenses sample the PDF directly on the web. */
+.preview-bar:has(.refraction)::before {
+  mask-image:
+    linear-gradient(90deg, #000 24%, #0003 52%), linear-gradient(#000 calc(100% - 12px), transparent);
+  mask-composite: intersect;
+}
+.preview-bar:has(.refraction) .window-location {
+  text-shadow:
+    0 0 5px var(--surface),
+    0 0 2px var(--surface);
+}
+:root [data-swift-glass]:not(.sidebar-tabs, .chat-mode) {
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* Regular glass already casts its own shadow. */
+:root[data-glass='clear'] [data-swift-glass]:not(.sidebar-tabs, .chat-mode) {
+  box-shadow:
+    0 1px 2px #0000000d,
+    0 4px 12px #00000012;
+}
+/* Floating tools, unlike the top bar, often sit over sharp lines of type. */
+:root[data-glass='clear'] :is(.toolbar, .note-tools)[data-swift-glass] {
+  background: color-mix(in srgb, var(--surface) 40%, transparent);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+[data-swift-glass]::before,
+[data-swift-glass]::after {
+  display: none;
+}
+[data-swift-glass] > :is(button, .tool-gap, .toolbar-divider, .page-control),
+[data-swift-glass] > :is(.zoom-control, .library-import-wrap) > button {
+  opacity: 0;
+  scale: none;
+  transition: none;
+}
+.lens > .refraction {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  z-index: -2;
+  pointer-events: none;
+  filter: saturate(1.6) blur(0.65px);
+}
+.lens:has(> .refraction)::before {
+  inset: 3px;
+  background: linear-gradient(155deg, var(--gloss), transparent 65%), var(--glass);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+.toolbar.lens:has(> .refraction)::before {
+  background-color: color-mix(in srgb, var(--glass), var(--lens-color) 55%);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+.lens:has(> .refraction)::after {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
