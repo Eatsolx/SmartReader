@@ -379,6 +379,7 @@ export class SessionRunner {
           c.summary +
           c.messages
             .slice(c.compactedThrough, through)
+            .filter((m) => !m.superseded && (m.role === 'user' || m.status === 'done'))
             .map((m) => `${m.role}: ${textOf(m)}`)
             .join('\n\n');
         if (material.length > p.contextChars) throw Error('待压缩历史过长，请提高模型预算。');

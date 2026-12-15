@@ -73,15 +73,21 @@ describe('AI protocol boundaries', () => {
     await readSse(response, (data) => values.push(data));
     expect(values).toEqual(['{"text":"中文"}', 'first\nsecond', '[DONE]']);
   });
-  it('rejects insecure or secret-bearing API roots and derives endpoint paths', () => {
+  it('accepts HTTP(S) servers but rejects other schemes and secret-bearing API roots', () => {
     for (const baseUrl of [
-      'http://example.org/v1',
+      'ftp://example.org/v1',
+      'http://user:pass@example.org/v1',
+      'http://example.org/v1?key=x',
       'https://secret@api.example.org/v1',
       'https://api.example.org/v1?key=secret',
       'https://api.example.org/#x',
     ])
       expect(() => validateProvider({ ...p(), baseUrl })).toThrow();
     expect(() => validateProvider({ ...p(), baseUrl: 'http://127.0.0.1:11434/v1' })).not.toThrow();
+    const server = { ...p(), protocol: 'openai' as const, baseUrl: 'http://inference.example.org:8000/v1' };
+    validateProvider(server);
+    expect(apiEndpoint(server, true)).toBe(`${server.baseUrl}/models`);
+    expect(apiEndpoint(server)).toBe(`${server.baseUrl}/chat/completions`);
     expect(apiEndpoint({ ...p(), protocol: 'anthropic', baseUrl: 'https://api.example.org/v1/' })).toBe(
       'https://api.example.org/v1/messages',
     );

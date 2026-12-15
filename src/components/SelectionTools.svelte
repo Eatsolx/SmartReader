@@ -1,6 +1,6 @@
 <script lang="ts">
   import { shortcut } from '../lib/platform/desktop';
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { uid, type Attachment } from '../lib/ai/types';
   let {
     documentId,
@@ -9,6 +9,7 @@
     add,
     notice,
     selection,
+    translation,
   }: {
     documentId: string;
     rotation: number;
@@ -16,20 +17,28 @@
     add: (item: Attachment, prompt?: string) => void;
     notice: (text: string) => void;
     selection: () => Attachment | undefined;
+    translation: Snippet<[string, DOMRect, () => void]>;
   } = $props();
   type Rect = { x: number; y: number; w: number; h: number };
-  let quote = $state<{ item: Attachment; x: number; y: number } | null>(null);
+  let quote = $state<{ item: Attachment; box: DOMRect; x: number; y: number } | null>(null);
+  let translating = $state(false);
   let region = $state(false),
     rect = $state<Rect>();
   let start: { x: number; y: number; host: HTMLElement } | undefined;
 
-  function capture() {
+  function dismiss() {
+    translating = false;
     quote = null;
+  }
+  function capture() {
+    dismiss();
     const s = window.getSelection();
     if (!s?.rangeCount || s.isCollapsed) return;
     const range = s.getRangeAt(0),
       box = range.getBoundingClientRect();
     const host = range.startContainer.parentElement?.closest<HTMLElement>('.pdf-page');
+    const pane = range.startContainer.parentElement?.closest('.reading-pane.active');
+    if (!pane || !pane.contains(range.endContainer)) return;
     let item: Attachment | undefined;
     if (host && s.toString().trim()) {
       const page = Number(host.dataset.page);
@@ -46,6 +55,7 @@
     if (item)
       quote = {
         item,
+        box,
         x: Math.max(8, Math.min(innerWidth - (hasPdf ? 234 : 368), box.right)),
         y: Math.min(innerHeight - 45, box.bottom + 7),
       };
@@ -70,11 +80,11 @@
     if (!item || item.documentId !== documentId) return notice('请先选中文字。');
     add(item, prompt);
     if (hasPdf) window.getSelection()?.removeAllRanges();
-    quote = null;
+    dismiss();
   }
   export function begin() {
     if (!hasPdf) return notice('请先打开 PDF。');
-    quote = null;
+    dismiss();
     region = true;
   }
   function cancel() {
@@ -84,11 +94,13 @@
   }
   $effect(() => {
     void documentId;
-    quote = null;
+    dismiss();
     cancel();
   });
   function down(e: PointerEvent) {
-    const host = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.matches('.pdf-page'));
+    const host = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .find((el) => el.matches('.reading-pane.active .pdf-page'));
     if (!(host instanceof HTMLElement)) return;
     start = { x: e.clientX, y: e.clientY, host };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -147,7 +159,7 @@
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && (region || quote)) {
         cancel();
-        quote = null;
+        dismiss();
         e.stopImmediatePropagation();
       }
     };
@@ -156,8 +168,18 @@
   });
 </script>
 
-<svelte:window onpointerup={() => setTimeout(capture, 0)} onpointerdown={() => (quote = null)} />
-{#if quote && !region}
+<svelte:window
+  onpointerup={(e) => {
+    if (!translating && e.target instanceof Element && e.target.closest('.pdf-page,.cm-content'))
+      setTimeout(capture, 0);
+  }}
+  onpointerdown={(e) => {
+    if (!(e.target instanceof Element && e.target.closest('.translation'))) dismiss();
+  }}
+/>
+{#if translating && quote?.item.text}
+  {@render translation(quote.item.text, quote.box, dismiss)}
+{:else if quote && !region}
   <div
     class="quote-to-chat"
     role="group"
@@ -169,7 +191,7 @@
     }}
   >
     <button onclick={() => attach('请解释这段内容。')}>解释</button><button
-      onclick={() => attach('请翻译这段内容。')}
+      onclick={() => (translating = true)}
     >
       翻译
     </button>

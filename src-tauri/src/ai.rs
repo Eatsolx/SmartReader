@@ -101,20 +101,14 @@ fn key_entry(id: &str) -> Result<keyring::Entry> {
 }
 fn root(provider: &Provider) -> Result<reqwest::Url> {
     let url = reqwest::Url::parse(&provider.base_url).map_err(|_| "API 地址格式不正确。")?;
-    let local = matches!(
-        url.host_str(),
-        Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
-    );
-    if (url.scheme() != "https" && !(local && url.scheme() == "http"))
+    if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
         || url.fragment().is_some()
         || url.query().is_some()
     {
-        return Err(
-            "请使用 HTTPS API 根地址；仅本机服务允许 HTTP。不要在地址中填写密钥或查询参数。".into(),
-        );
+        return Err("请使用 HTTP 或 HTTPS 根地址，地址中不能包含凭据、查询参数或片段。".into());
     }
     Ok(url)
 }
@@ -155,12 +149,10 @@ fn request(ai: &Ai, p: &Provider, models: bool) -> Result<reqwest::RequestBuilde
     } else {
         ai.client.post(url)
     };
-    let key = match key_entry(&p.id)?.get_password() {
-        Ok(value) => value,
-        Err(keyring::Error::NoEntry) => String::new(),
-        Err(_) => return Err("系统密钥存储拒绝访问，请重新保存 API Key。".into()),
-    };
-    if !key.is_empty() {
+    if p.has_key {
+        let key = key_entry(&p.id)?
+            .get_password()
+            .map_err(|_| "无法读取系统密钥，请重新保存 API Key。")?;
         request = if p.protocol == "anthropic" {
             request.header("x-api-key", key)
         } else if p.protocol == "gemini" {
@@ -170,11 +162,6 @@ fn request(ai: &Ai, p: &Provider, models: bool) -> Result<reqwest::RequestBuilde
         } else {
             request.bearer_auth(key)
         };
-    } else if !matches!(
-        root(p)?.host_str(),
-        Some("localhost" | "127.0.0.1" | "[::1]" | "::1")
-    ) {
-        return Err("请先保存 API Key。".into());
     }
     if p.protocol == "anthropic" {
         request = request.header("anthropic-version", "2023-06-01");
@@ -426,14 +413,21 @@ mod tests {
     }
     #[test]
     fn endpoint_security() {
-        assert!(root(&p("http://example.com/v1")).is_err());
+        assert!(root(&p("file:///v1")).is_err());
+        assert!(root(&p("http://user:key@example.com/v1")).is_err());
+        assert_eq!(
+            endpoint(&p("http://inference.example.com:8000/v1"), true)
+                .unwrap()
+                .as_str(),
+            "http://inference.example.com:8000/v1/models"
+        );
         assert!(root(&p("https://key@api.example.com")).is_err());
         assert!(root(&p("https://api.example.com?key=x")).is_err());
         assert_eq!(
-            endpoint(&p("http://127.0.0.1:1234/v1/"), false)
+            endpoint(&p("http://192.0.2.10:1234/v1/"), false)
                 .unwrap()
                 .as_str(),
-            "http://127.0.0.1:1234/v1/chat/completions"
+            "http://192.0.2.10:1234/v1/chat/completions"
         );
     }
     #[test]

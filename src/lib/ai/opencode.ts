@@ -45,7 +45,9 @@ export async function deleteRemote(c: Conversation) {
   if (c.remote) await request(c.remote, { type: 'delete' });
 }
 export async function forkRemote(source: Conversation, branch: Conversation, through: number) {
-  if (!source.remote || through < 0) return;
+  // Tool calls can sit between a question and its final response. For a
+  // question boundary, start a fresh session with the exact visible prefix.
+  if (!source.remote || through < 0 || source.messages[through].role === 'user') return;
   const next = source.messages[through + 1];
   const before =
     next?.remoteId ?? (next?.role === 'user' ? source.messages[through + 2]?.request : undefined);

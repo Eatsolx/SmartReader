@@ -200,13 +200,13 @@ export function fromPreset(preset: Preset): Provider {
 export function validateProvider(p: Provider): void {
   const url = new URL(p.baseUrl);
   if (
-    (url.protocol !== 'https:' &&
-      !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) ||
+    !['http:', 'https:'].includes(url.protocol) ||
+    !url.hostname ||
     url.username ||
     url.password ||
-    url.search ||
-    url.hash
+    url.href.includes('?') ||
+    url.href.includes('#')
   )
-    throw Error('API 根地址必须使用 HTTPS，本机服务除外；请勿在地址中填密钥或查询参数。');
+    throw Error('请使用 HTTP 或 HTTPS 根地址，地址中不能包含凭据、查询参数或片段。');
   if (!p.name.trim()) throw Error('请填写服务名称。');
 }

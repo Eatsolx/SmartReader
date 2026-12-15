@@ -5,6 +5,7 @@
   import Composer from './Composer.svelte';
   import { mac, shortcut } from '../lib/platform/desktop';
   import SelectionTools from './SelectionTools.svelte';
+  import Translation from './Translation.svelte';
   import SessionPicker from './SessionPicker.svelte';
   import { downloadText, native } from '../lib/platform/files';
   import { Sessions } from '../lib/ai/sessions.svelte';
@@ -12,13 +13,13 @@
   import { MessageScroll } from '../lib/ai/messageScroll';
   import {
     defaultPreferences,
-    newConversation,
     type Attachment,
     type Provider,
     type Preferences,
     type Conversation,
   } from '../lib/ai/types';
   import {
+    branchFamily,
     conversationMarkdown,
     conversationPackage,
     forkConversation,
@@ -143,6 +144,7 @@
       (!!current.pendingCompact || current.messages.at(-1)?.status === 'streaming'),
   );
   const parent = $derived(sessions.items.find((c) => c.id === current.parentId));
+  const family = $derived(branchFamily(sessions.items, current));
   const questions = $derived.by(() => {
     let last: Conversation['messages'][number] | undefined;
     return current.messages.map((m) => {
@@ -173,7 +175,7 @@
       void tick().then(() => composer?.focus());
     } else
       document
-        .querySelector<HTMLElement>(markdown === undefined ? '.reader-scroll' : '.cm-content')
+        .querySelector<HTMLElement>('.reading-pane.active :is(.reader-scroll, .cm-content)')
         ?.focus({ preventScroll: true });
   }
   function restore(fresh = false) {
@@ -300,7 +302,7 @@
         e.key !== 'Escape' ||
         !open ||
         document.querySelector(
-          'dialog[open],.region-capture,.slash-menu,.quote-to-chat,.message-actions:popover-open,.cm-search',
+          'dialog[open],.region-capture,.slash-menu,.quote-to-chat,.translation,.message-actions:popover-open,.cm-search',
         )
       )
         return;
@@ -398,14 +400,10 @@
   async function branch(i: number, edit = false) {
     const c = current,
       through = edit ? i - 1 : i;
-    const child =
-      through < 0
-        ? newConversation(c.documentId, c.documentName, c.providerId)
-        : forkConversation(c, through);
-    child.parentId = c.id;
-    child.documentKey = c.documentKey;
-    child.mode = c.mode;
-    child.context = c.context;
+    const titles = new Set(family.map(({ session }) => session.title.split(' · ')[0]));
+    let index = family.length;
+    while (titles.has(`分支 ${index}`)) index++;
+    const child = forkConversation(c, through, index);
     if (edit) {
       child.draft = c.messages[i].text;
       child.draftAttachments = $state.snapshot(c.messages[i].attachments);
@@ -467,6 +465,9 @@
         restore(true);
         composer?.focus();
         break;
+      case 'branch':
+        if (!busy && !mismatch && current.messages.length) attempt(() => branch(current.messages.length - 1));
+        break;
       case 'history':
         history = true;
         break;
@@ -519,7 +520,24 @@
     visible(true);
     notice = text;
   }}
-/>
+>
+  {#snippet translation(text, box, close)}
+    {@const service = `${provider?.id}@${provider?.baseUrl}`}
+    <Translation
+      {text}
+      {box}
+      {close}
+      {provider}
+      allowed={preferences.translationProvider === service ||
+        (preferences.consent && preferences.consentProvider === service)}
+      approve={() => updatePreferences({ ...preferences, translationProvider: service })}
+      configure={() => {
+        close();
+        settings = true;
+      }}
+    />
+  {/snippet}
+</SelectionTools>
 {#if open}
   <aside class="ai-panel" aria-label="AI 对话">
     <header class="chat-header">
@@ -556,6 +574,9 @@
       </button>
       {#if menu}
         <div class="session-menu">
+          <button disabled={busy || mismatch || !current.messages.length} onclick={() => execute('branch')}>
+            新建分支
+          </button>
           <button onclick={() => execute('rename')}>重命名</button>
           <button onclick={() => execute('pin')}>{current.pinned ? '取消置顶' : '置顶'}</button>
           <button disabled={busy} onclick={() => execute('archive')}>
@@ -610,9 +631,31 @@
       >
         <input aria-label="会话名称" bind:value={title} maxlength="80" /><button>保存名称</button>
       </form>{/if}
-    {#if parent}<div class="thread-parent">
-        <button onclick={() => parent && select(parent)}>查看原会话</button> · {parent.title}
-      </div>{/if}
+    {#if family.length > 1}
+      <nav class="thread-parent" aria-label="对话分支">
+        <Icon name="branch" />
+        <select
+          aria-label="切换分支"
+          value={current.id}
+          onchange={(e) => {
+            const id = e.currentTarget.value;
+            const target = family.find(({ session }) => session.id === id);
+            if (target) void select(target.session);
+          }}
+        >
+          {#each family as { session, depth } (session.id)}
+            <option value={session.id}>
+              {depth
+                ? '　'.repeat(Math.min(depth - 1, 5)) + '↳ '
+                : '原会话 · '}{session.title}{session.archived ? '（已归档）' : ''}
+            </option>
+          {/each}
+        </select>
+        {#if parent}<button title={parent.title} onclick={() => parent && select(parent)}>
+            查看原会话
+          </button>{/if}
+      </nav>
+    {/if}
     {#if notice || current.archived || (!busy && runner.jobs.size)}
       <div class="chat-notice">
         {notice || (current.archived ? '已归档' : '其他会话在后台继续')}
@@ -681,6 +724,9 @@
               ? () => preview?.(m.proposal ?? m.text, selected)
               : undefined}
           />
+          {#if current.inheritedCount === i + 1}
+            <div class="branch-boundary">从此处分支</div>
+          {/if}
         {/each}
       {/if}
       {#if !provider && ready && !offline}<button class="connect-model" onclick={() => (settings = true)}>

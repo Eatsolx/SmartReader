@@ -7,23 +7,23 @@
     browserSource,
     pickNative,
     subscribeNative,
-    openExternal,
-    cancelPreparation,
     setNativeTheme,
+    cancelPreparation,
     reopenNative,
   } from './lib/platform/files';
   import type { DocumentSource, Preparation } from './lib/platform/files';
   import { mac, shortcut } from './lib/platform/desktop';
-  import { anchorAt, clamp, layoutPages, pageAt, pageScrollTop, GAP, INSET } from './lib/state/layout';
-  import type { PageSize, Zoom } from './lib/state/layout';
-  import { readPosition, savePosition } from './lib/state/history';
+  import type { ReadingPosition } from './lib/state/history';
+  import type { PageSize } from './lib/state/layout';
+  import { SvelteMap } from 'svelte/reactivity';
+  import { arrange, divide, removeTile, neighbor, type Layout, type Direction } from './lib/state/tiling';
+  import PdfViewport from './components/PdfViewport.svelte';
+  import TileDivider from './components/TileDivider.svelte';
+  import SplitMenu from './components/SplitMenu.svelte';
   import Icon from './components/Icon.svelte';
-  import PdfPage from './components/PdfPage.svelte';
   import Thumbnail from './components/Thumbnail.svelte';
   import ZoomControl from './components/ZoomControl.svelte';
-  import { shortcutAction, wheelScale } from './lib/state/shortcuts';
-  import { boundZoom, zoomAnchor, zoomPosition } from './lib/state/zoom';
-  import type { ZoomAnchor } from './lib/state/zoom';
+  import { shortcutAction } from './lib/state/shortcuts';
   import { findTextMatches, pageText } from './lib/pdf/text';
   import { readTheme, applyTheme } from './lib/state/theme';
   import AiWorkspace from './components/AiWorkspace.svelte';
@@ -48,20 +48,9 @@
   type OutlineNode = { title: string; dest: unknown; items: OutlineNode[] };
   type Match = { page: number; snippet: string };
   let input: HTMLInputElement;
-  let scroller = $state<HTMLDivElement>();
   let searchInput = $state<HTMLInputElement>();
   let passwordInput = $state<HTMLInputElement>();
-  let pdf = $state.raw<PDFDocumentProxy | null>(null);
-  let source = $state.raw<DocumentSource | null>(null);
-  let loadingTask: PDFDocumentLoadingTask | null = null;
   let candidate: { task: PDFDocumentLoadingTask; source: DocumentSource } | null = null;
-  let sizes = $state<PageSize[]>([]);
-  let zoom = $state<Zoom>('width');
-  let rotation = $state(0);
-  let width = $state(1040);
-  let height = $state(780);
-  let scrollTop = $state(0);
-  let title = $state('');
   let loading = $state(false);
   let choosing = $state(false);
   let preparing = $state<Preparation | null>(null);
@@ -78,29 +67,50 @@
   let workspace = $state<AiWorkspace>();
   const initialWorkspace = readWorkspace();
   let tabs = $state<DocumentTab[]>(initialWorkspace.tabs);
-  let activeTab = $state('library');
+  class Pane {
+    key = $state('library');
+    viewer = $state<PdfViewport>();
+    editor = $state<Editor>();
+    readonly positions = new Map<string, ReadingPosition>();
+    readonly id: number;
+    constructor(id: number) {
+      this.id = id;
+    }
+  }
+  const panes = new SvelteMap([[0, new Pane(0)]]);
+  let tree = $state<Layout>(0);
+  let activeId = $state(0),
+    nextId = 1;
+  let surfaceWidth = $state(innerWidth),
+    surfaceHeight = $state(innerHeight);
+  const arranged = $derived(arrange(tree, surfaceWidth, surfaceHeight));
+  const tiled = $derived(panes.size > 1);
+  const active = $derived(panes.get(activeId)!);
+  const activeTab = $derived(active.key);
+  const viewer = $derived(active.viewer);
+  const view = $derived(viewer?.info());
+  const currentPage = $derived(view?.currentPage ?? 1);
+  const currentScale = $derived(view?.currentScale ?? 1);
+  const rotation = $derived(view?.rotation ?? 0);
+  const zoom = $derived(view?.zoom ?? 'width');
+  const title = $derived(tabs.find((t) => t.key === activeTab)?.name ?? '');
+  const editor = $derived(active.editor);
   const notebook = new Notebook();
   const note = $derived(notebook.notes.get(activeTab));
   let NoteEditor = $state.raw<typeof Editor>();
-  let editor = $state<Editor>();
   let previousLocation = $state<string>();
   $effect(() => {
-    if (!note) return;
-    const tab = tabs.find((t) => t.key === note.key);
-    if (tab) tab.name = note.data.name;
-    title = note.data.name;
+    for (const tab of tabs) {
+      const entry = notebook.notes.get(tab.key);
+      if (entry) tab.name = entry.data.name;
+    }
   });
   let libraryOpen = $state(true);
   let focusMode = $state(false);
-  const previewBar = $derived(!!pdf && !note && !libraryOpen && !focusMode);
-  $effect(() => {
-    if (native && mac)
-      void invoke('show_library_chrome', { visible: libraryOpen || previewBar }).catch(console.error);
-  });
   let pendingName = $state('');
   let autoExpand = $state(localStorage.getItem('smartreader-next.auto-expand') === 'true');
   let windowWidth = $state(innerWidth);
-  const resources = new Map<
+  const resources = new SvelteMap<
     string,
     {
       pdf: PDFDocumentProxy;
@@ -112,6 +122,15 @@
       used: number;
     }
   >();
+  const resource = $derived(resources.get(activeTab));
+  const pdf = $derived(resource?.pdf ?? null);
+  const source = $derived(resource?.source);
+  const outline = $derived(resource?.outline ?? []);
+  const previewBar = $derived((!!pdf || tiled) && !libraryOpen && !focusMode);
+  $effect(() => {
+    if (native && mac)
+      void invoke('show_library_chrome', { visible: libraryOpen || previewBar }).catch(console.error);
+  });
   let aiOpen = $state(false);
   let infoOpen = $state(false),
     libraryWorkspace = $state<{ revealItem: (id?: string) => Promise<void>; pauseMetadata: () => void }>();
@@ -139,6 +158,11 @@
       untrack(() => fitPanels('right'));
   });
   $effect(() => {
+    const tab = tabs.find((t) => t.key === activeTab);
+    if (tab && pdf) {
+      tab.sidebar = sidebar;
+      tab.sidebarTab = sidebarTab;
+    }
     writeWorkspace({ version: 1, active: libraryOpen ? 'library' : activeTab, tabs });
   });
   function fitPanels(preferred: 'left' | 'right') {
@@ -167,11 +191,10 @@
     }
     if (!el.closest('.search-panel') && !query.trim()) searchOpen = false;
   }
-  let documentHandle = $state<number>();
+  const documentHandle = $derived(source?.id);
   let sidebar = $state(false);
   let sidebarTab = $state<'thumbnails' | 'outline'>('thumbnails');
   let thumbnailRoot = $state<HTMLDivElement>();
-  let outline = $state<Outline[]>([]);
   let searchOpen = $state(false);
   let query = $state('');
   let searching = $state(false);
@@ -185,106 +208,38 @@
   let searchGeneration = 0;
   let toolbarZone = $state<HTMLDivElement>();
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
-  let saveTimer: ReturnType<typeof setTimeout>;
   let textCache = new Map<number, string>();
-  let navigation = $state<ReturnType<typeof anchorAt>[]>([]);
   // Tab switches restore the reading position before ResizeObserver fires.
   // Use the same fixed heights as the window chrome, including on that first frame.
   const windowStyle = getComputedStyle(document.documentElement);
   const barHeight = parseFloat(windowStyle.getPropertyValue('--bar-height'));
   const tabsHeight = parseFloat(windowStyle.getPropertyValue('--tabs-height'));
-  const chromeHeight = $derived(previewBar ? barHeight + (tabs.length > 1 ? tabsHeight : 0) : 0);
-  const pageInset = $derived(chromeHeight + (zoom === 'width' ? 0 : INSET));
-  const layouts = $derived(layoutPages(sizes, zoom, width, height, rotation, chromeHeight));
-  // Keep the full scroll extent, but mount only the surrounding pages in long documents.
-  const firstPage = $derived(layouts.length <= 24 ? 0 : pageAt(layouts, scrollTop - 1000));
-  const endPage = $derived(
-    layouts.length <= 24 ? layouts.length : pageAt(layouts, scrollTop + height + 1000) + 1,
-  );
-  const lastLayout = $derived(layouts.at(-1));
-  const currentPage = $derived(pageAt(layouts, scrollTop + pageInset) + 1);
-  const currentScale = $derived(layouts[currentPage - 1]?.scale ?? 1);
-  const contentWidth = $derived(
-    zoom === 'width'
-      ? width
-      : layouts.reduce((widest, page) => Math.max(widest, page.width + INSET * 2), width),
-  );
-  let zoomFrame = 0;
-  let pendingZoom: { scale: number; anchor: ZoomAnchor } | null = null;
-
-  function captureZoom(x = width / 2, y = height / 2) {
-    return zoomAnchor(layouts, contentWidth, scroller?.scrollLeft ?? 0, scroller?.scrollTop ?? 0, x, y);
+  const chromeHeight = $derived(previewBar && !tiled ? barHeight + (tabs.length > 1 ? tabsHeight : 0) : 0);
+  function goTo(page: number, push = false) {
+    viewer?.goTo(page, push);
   }
-
-  function setZoom(scale: number, anchor = captureZoom()) {
-    if (!pdf) return;
-    pendingZoom = { scale: boundZoom(scale), anchor };
-    if (zoomFrame) return;
-    const document = pdf;
-    zoomFrame = requestAnimationFrame(() => {
-      zoomFrame = 0;
-      const next = pendingZoom;
-      pendingZoom = null;
-      if (!next || document !== pdf) return;
-      zoom = next.scale;
-      void tick().then(() => {
-        if (document !== pdf || !scroller) return;
-        const position = zoomPosition(layouts, contentWidth, next.anchor);
-        scroller.scrollTop = position.top;
-        scroller.scrollLeft = position.left;
-        scrollTop = scroller.scrollTop;
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(remember, 250);
-      });
-    });
-  }
-
-  function readingAnchor() {
-    return anchorAt(layouts, scroller?.scrollTop ?? 0, pageInset);
-  }
-
-  function restoreAnchor(anchor?: ReturnType<typeof anchorAt> | null) {
-    if (!scroller) return;
-    const page = anchor && layouts[anchor.page];
-    scroller.scrollTop =
-      page && anchor.fraction
-        ? page.top + page.height * anchor.fraction
-        : pageScrollTop(layouts, anchor?.page ?? 0, pageInset);
-    scrollTop = scroller.scrollTop;
-  }
-
-  function remember() {
-    if (!pdf?.fingerprints[0] || !scroller) return;
-    savePosition(pdf.fingerprints[0], { ...readingAnchor(), zoom, rotation });
-    const tab = tabs.find((t) => t.key === activeTab);
-    if (tab) {
-      tab.sidebar = sidebar;
-      tab.sidebarTab = sidebarTab;
-    }
-  }
-
   function stashCurrent() {
-    remember();
-    if (pdf && source && loadingTask && activeTab !== 'library')
-      resources.set(activeTab, {
-        pdf,
-        source,
-        task: loadingTask,
-        sizes: [...sizes],
-        outline: [...outline],
-        query,
-        used: Date.now(),
-      });
+    if (viewer) active.positions.set(activeTab, viewer.position());
+    viewer?.remember();
+    if (resource) {
+      resource.query = query;
+      resource.used = Date.now();
+    }
   }
 
   async function trimResources() {
     const inactive = [...resources]
-      .filter(([key, r]) => key !== activeTab && !workspace?.retains(r.pdf))
+      .filter(([, r]) => !workspace?.retains(r.pdf))
       .sort((a, b) => a[1].used - b[1].used);
     while (resources.size > 3 && inactive.length) {
       const [key, resource] = inactive.shift()!;
       // Browser File objects have no persistent permission; retain their source.
-      if (!key.startsWith('native:')) continue;
+      if (
+        !key.startsWith('native:') ||
+        [...panes.values()].some((p) => p.key === key) ||
+        workspace?.retains(resource.pdf)
+      )
+        continue;
       resources.delete(key);
       await resource.task.destroy().catch(() => {});
       await resource.source.close();
@@ -292,6 +247,62 @@
   }
 
   let navigationRequest = 0;
+  function focusPane(id: number, keyboard = false) {
+    if (!panes.has(id) || loading || preparing) return;
+    if (id !== activeId) {
+      navigationRequest++;
+      void workspace?.prepareSwitch().catch((reason) => (error = errorMessage(reason)));
+      stashCurrent();
+      activeId = id;
+      textCache.clear();
+      query = '';
+      searchOpen = more = zoomOpen = false;
+      if (note) infoOpen = false;
+      const tab = tabs.find((t) => t.key === activeTab);
+      sidebar = tab?.sidebar ?? false;
+      sidebarTab = tab?.sidebarTab ?? 'thumbnails';
+    }
+    if (keyboard)
+      void tick().then(() =>
+        document
+          .querySelector<HTMLElement>('.reading-pane.active :is(.reader-scroll, .cm-content)')
+          ?.focus({ preventScroll: true }),
+      );
+  }
+  function canSplit(direction: Direction) {
+    const tile = arranged.tiles.find((t) => t.id === activeId);
+    return (
+      !!tile &&
+      !loading &&
+      !preparing &&
+      (direction === 'left' || direction === 'right' ? tile.width >= 389 : tile.height >= 285)
+    );
+  }
+  function split(direction: Direction) {
+    if (!canSplit(direction) || (!note && !pdf)) return;
+    const pane = new Pane(nextId++);
+    pane.key = activeTab;
+    if (viewer) pane.positions.set(activeTab, viewer.position());
+    panes.set(pane.id, pane);
+    tree = divide(tree, activeId, pane.id, direction);
+    focusPane(pane.id, true);
+  }
+  function closePane(id: number) {
+    if (!tiled || loading || preparing) return;
+    if (id === activeId) {
+      const tiles = arranged.tiles;
+      const index = tiles.findIndex((t) => t.id === id);
+      focusPane((tiles[index + 1] ?? tiles[index - 1]).id, true);
+    }
+    tree = removeTile(tree, id);
+    panes.delete(id);
+    void trimResources();
+  }
+  function singlePane() {
+    tree = activeId;
+    for (const id of panes.keys()) if (id !== activeId) panes.delete(id);
+    void trimResources();
+  }
   async function showLibrary() {
     navigationRequest++;
     stashCurrent();
@@ -316,24 +327,17 @@
     stashCurrent();
     generation++;
     searchGeneration++;
-    clearTimeout(saveTimer);
     loading = false;
     passwordSubmit = null;
     infoOpen = false;
     sidebar = false;
     more = false;
     searchOpen = false;
-    pdf = null;
-    source = null;
-    documentHandle = undefined;
-    loadingTask = null;
-    sizes = [];
-    outline = [];
     query = '';
     error = '';
     if (!tabs.some((t) => t.key === target.key))
       tabs.push({ key: target.key, name: target.data.name, fingerprint: target.key });
-    activeTab = target.key;
+    active.key = target.key;
     libraryOpen = false;
     await tick();
   }
@@ -435,27 +439,15 @@
     stashCurrent();
     searchGeneration++;
     textCache.clear();
-    pdf = cached.pdf;
-    source = cached.source;
-    loadingTask = cached.task;
-    documentHandle = cached.source.id;
-    title = tab.name;
-    activeTab = key;
-    sizes = [...cached.sizes];
-    outline = [...cached.outline];
+    active.key = key;
     sidebar = tab.sidebar ?? false;
     sidebarTab = tab.sidebarTab ?? 'thumbnails';
     query = cached.query;
     searchOpen = Boolean(query);
     matches = [];
-    navigation = [];
     error = '';
     libraryOpen = false;
-    const restored = readPosition(tab.fingerprint, pdf.numPages);
-    zoom = restored?.zoom ?? 'width';
-    rotation = restored?.rotation ?? 0;
     await tick();
-    restoreAnchor(restored);
   }
 
   async function closeTab(key = activeTab) {
@@ -463,24 +455,28 @@
     if (key === activeTab) await workspace?.prepareSwitch();
     const next = afterClosing(tabs, key);
     const resource = resources.get(key);
-    if (key === activeTab && pdf && workspace?.retains(pdf)) {
-      error = '这份文档仍在生成回复，请先停止任务再关闭。';
-      return;
-    }
     if (resource && workspace?.retains(resource.pdf)) {
       error = '这份文档仍在生成回复，请先停止任务再关闭。';
       return;
     }
-    if (key === activeTab) {
-      remember();
-      await disposeDocument();
-      activeTab = 'library';
-    } else if (resource) {
-      await resource.task.destroy().catch(() => {});
-      await resource.source.close();
+    if (loading || preparing) return;
+    for (const pane of [...panes.values()]) {
+      pane.positions.delete(key);
+      if (pane.key !== key) continue;
+      if (tiled) closePane(pane.id);
+      else {
+        viewer?.remember();
+        active.key = 'library';
+        sidebar = infoOpen = zoomOpen = false;
+        textCache.clear();
+      }
     }
     resources.delete(key);
     tabs = tabs.filter((t) => t.key !== key);
+    if (resource) {
+      await resource.task.destroy().catch(() => {});
+      await resource.source.close();
+    }
     if (activeTab === 'library') {
       libraryOpen = true;
       if (next !== 'library') await activateTab(next);
@@ -489,46 +485,16 @@
 
   async function openConversationDocument(fingerprint: string, key?: string) {
     const tab = tabs.find((t) => t.fingerprint === fingerprint);
-    if (fingerprint.startsWith('note:')) await activateTab(fingerprint);
+    const visible = tab && [...panes.values()].find((p) => p.key === tab.key);
+    if (visible) {
+      focusPane(visible.id);
+      libraryOpen = false;
+    } else if (fingerprint.startsWith('note:')) await activateTab(fingerprint);
     else if (tab) await activateTab(tab.key);
     else if (key) await openDocument(await reopenNative(key));
     else throw Error('这段历史未记录原件位置。请先重新打开对应文档。');
     if ((note?.key ?? pdf?.fingerprints[0]) !== fingerprint)
       throw Error('原件内容已变化，历史仍保留；请核对文档后再继续。');
-  }
-
-  function onscroll() {
-    if (!scroller) return;
-    scrollTop = scroller.scrollTop;
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(remember, 250);
-  }
-
-  async function disposeDocument() {
-    cancelAnimationFrame(zoomFrame);
-    zoomFrame = 0;
-    pendingZoom = null;
-    zoomOpen = false;
-    remember();
-    clearTimeout(saveTimer);
-    const task = loadingTask;
-    const previousSource = source;
-    loadingTask = null;
-    source = null;
-    documentHandle = undefined;
-    pdf = null;
-    sizes = [];
-    outline = [];
-    textCache.clear();
-    searchGeneration++;
-    matches = [];
-    passwordSubmit = null;
-    try {
-      await task?.destroy();
-    } catch {
-      /* Destroying an unfinished load can reject. */
-    }
-    await previousSource?.close();
   }
 
   async function closeDocument() {
@@ -545,6 +511,7 @@
   }
 
   async function openDocument(next: DocumentSource) {
+    navigationRequest++;
     if (/\.(md|markdown)$/i.test(next.name)) {
       try {
         await showNote(await notebook.open(next));
@@ -553,7 +520,6 @@
       }
       return;
     }
-    navigationRequest++;
     await workspace?.prepareSwitch();
     if (candidate) {
       const previous = candidate;
@@ -617,20 +583,13 @@
       }
       const viewport = first.getViewport({ scale: 1 });
       stashCurrent();
-      cancelAnimationFrame(zoomFrame);
-      zoomFrame = 0;
-      pendingZoom = null;
-      clearTimeout(saveTimer);
-      source = next;
-      loadingTask = task;
-      documentHandle = next.id;
-      title = next.name;
-      activeTab = key;
+      if (tabs.find((t) => t.key === key)?.fingerprint !== document.fingerprints[0])
+        for (const pane of panes.values()) pane.positions.delete(key);
+      active.key = key;
       libraryOpen = false;
       sidebar = false;
       searchOpen = false;
       query = '';
-      navigation = [];
       textCache.clear();
       searchGeneration++;
       const existing = tabs.find((t) => t.key === key);
@@ -644,21 +603,15 @@
       sidebar = existing?.sidebar ?? false;
       sidebarTab = existing?.sidebarTab ?? 'thumbnails';
       tabs = existing ? tabs.map((t) => (t.key === key ? tab : t)) : [...tabs, tab];
-      const restored = document.fingerprints[0]
-        ? readPosition(document.fingerprints[0], document.numPages)
-        : null;
-      zoom = restored?.zoom ?? 'width';
-      rotation = restored?.rotation ?? 0;
-      sizes = Array.from({ length: document.numPages }, () => ({
+      const sizes = Array.from({ length: document.numPages }, () => ({
         width: viewport.width,
         height: viewport.height,
       }));
-      pdf = document;
       resources.set(key, {
         pdf: document,
         task,
         source: next,
-        sizes: [...sizes],
+        sizes,
         outline: [],
         query: '',
         used: Date.now(),
@@ -667,18 +620,14 @@
       if (candidate?.task === task) candidate = null;
       passwordSubmit = null;
       await tick();
-      if (token !== generation || !scroller) return;
-      restoreAnchor(restored);
       const tree = await document.getOutline().catch(() => null);
-      if (token !== generation) return;
       const flatten = (nodes: OutlineNode[], depth = 0): Outline[] =>
         nodes.flatMap((node) => [
           { title: node.title, dest: node.dest, depth },
           ...flatten(node.items ?? [], depth + 1),
         ]);
-      outline = flatten(tree ?? []);
       const resource = resources.get(key);
-      if (resource) resource.outline = [...outline];
+      if (resource?.pdf === document) resources.set(key, { ...resource, outline: flatten(tree ?? []) });
       void trimResources();
     } catch (reason) {
       if (candidate?.task === task) candidate = null;
@@ -764,61 +713,6 @@
     }
   }
 
-  async function changeView(update: () => void) {
-    const anchor = readingAnchor();
-    update();
-    await tick();
-    if (scroller && layouts[anchor.page]) {
-      restoreAnchor(zoom === 'page' ? { page: anchor.page, fraction: 0 } : anchor);
-      scroller.scrollLeft = Math.max(0, (contentWidth - width) / 2);
-    }
-    remember();
-  }
-
-  function sized(number: number, size: PageSize) {
-    const previous = sizes[number - 1];
-    if (
-      !previous ||
-      (Math.abs(previous.width - size.width) < 0.01 && Math.abs(previous.height - size.height) < 0.01)
-    )
-      return;
-    void changeView(() => {
-      sizes[number - 1] = size;
-    });
-  }
-
-  function goTo(page: number, push = false) {
-    if (!scroller || !layouts.length || !Number.isFinite(page)) return;
-    if (push) navigation.push(readingAnchor());
-    const index = clamp(Math.trunc(page) - 1, 0, layouts.length - 1);
-    restoreAnchor({ page: index, fraction: 0 });
-  }
-
-  function returnToPosition() {
-    const previous = navigation.pop();
-    if (previous) restoreAnchor(previous);
-  }
-
-  async function followLink(destination: unknown, url?: string) {
-    try {
-      if (url) {
-        await openExternal(url);
-        return;
-      }
-      const document = pdf;
-      if (!document || !destination) return;
-      const resolved =
-        typeof destination === 'string' ? await document.getDestination(destination) : destination;
-      if (!Array.isArray(resolved) || !resolved.length) return;
-      const reference = resolved[0];
-      const index = typeof reference === 'number' ? reference : await document.getPageIndex(reference);
-      if (document !== pdf) return;
-      goTo(index + 1, true);
-    } catch (reason) {
-      error = errorMessage(reason);
-    }
-  }
-
   function trackToolbar(event: PointerEvent) {
     // Observe the edge without putting a hit target over PDF text or links.
     if (!toolbarZone || libraryOpen || event.buttons || event.pointerType === 'touch') return;
@@ -867,10 +761,10 @@
       return;
     }
     if (name === 'focus') {
-      const anchor = readingAnchor();
+      const anchor = viewer?.position();
       focusMode = !focusMode;
       await tick();
-      if (pdf) restoreAnchor(anchor);
+      viewer?.restoreAnchor(anchor);
       return;
     }
     if (['settings', 'chat', 'quote', 'region'].includes(name)) {
@@ -900,31 +794,8 @@
       sidebar = !sidebar;
       fitPanels('left');
     }
-    if (name === 'zoom-in')
-      await changeView(() => {
-        zoom = clamp(currentScale * 1.15, 0.25, 4);
-      });
-    if (name === 'zoom-out')
-      await changeView(() => {
-        zoom = clamp(currentScale / 1.15, 0.25, 4);
-      });
-    if (name === 'fit-width')
-      await changeView(() => {
-        zoom = 'width';
-      });
-    if (name === 'fit-page')
-      await changeView(() => {
-        zoom = 'page';
-      });
-    if (name === 'actual-size')
-      await changeView(() => {
-        zoom = 1;
-      });
-    if (name === 'rotate')
-      await changeView(() => {
-        rotation = (rotation + 90) % 360;
-      });
     if (name === 'find-next') nextMatch(1);
+    else await viewer?.action(name);
     more = false;
   }
 
@@ -934,11 +805,37 @@
     goTo(matches[matchIndex].page);
   }
 
+  function paneShortcut(event: KeyboardEvent) {
+    if (
+      event.isComposing ||
+      event.defaultPrevented ||
+      !(event.ctrlKey || event.metaKey) ||
+      !event.altKey ||
+      libraryOpen ||
+      !(pdf || note) ||
+      document.querySelector('dialog[open],:popover-open')
+    )
+      return;
+    const direction = (
+      { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as Record<
+        string,
+        Direction
+      >
+    )[event.key];
+    if (!direction || (!tiled && !event.shiftKey)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.shiftKey) split(direction);
+    else {
+      const id = neighbor(arranged.tiles, activeId, direction);
+      if (id !== undefined) focusPane(id, true);
+    }
+  }
   function keyboard(event: KeyboardEvent) {
     if (
       event.defaultPrevented ||
       event.isComposing ||
-      document.querySelector('dialog[open],.message-actions:popover-open')
+      document.querySelector('dialog[open],.message-actions:popover-open,.split-menu:popover-open')
     )
       return;
     // Safari's default Tab behaviour skips buttons. Keep chrome traversal
@@ -1098,97 +995,6 @@
   });
 
   onMount(() => {
-    const scroll = scroller;
-    if (!scroll) return;
-    let resizeFrame = 0;
-    const resize = new ResizeObserver(([entry]) => {
-      const nextWidth = entry.contentRect.width;
-      const nextHeight = entry.contentRect.height;
-      cancelAnimationFrame(resizeFrame);
-      // Update layout outside ResizeObserver delivery to avoid WebKit's loop guard.
-      resizeFrame = requestAnimationFrame(() => {
-        if (
-          nextWidth < 1 ||
-          nextHeight < 1 ||
-          (Math.abs(width - nextWidth) < 0.5 && Math.abs(height - nextHeight) < 0.5)
-        )
-          return;
-        // The toolbar and tabs can resize the viewport as a document opens.
-        // Keep the gap above a page instead of snapping it to the top edge.
-        const anchor = readingAnchor();
-        const gap = Math.max(0, (layouts[anchor.page]?.top ?? 0) - scroll.scrollTop);
-        width = nextWidth;
-        height = nextHeight;
-        void tick().then(() => {
-          const page = layouts[anchor.page];
-          if (!page) return;
-          scroll.scrollTop = Math.max(
-            pageScrollTop(layouts, anchor.page, pageInset),
-            page.top + page.height * anchor.fraction - gap,
-          );
-          scrollTop = scroll.scrollTop;
-        });
-      });
-    });
-    resize.observe(scroll);
-    // Coalesce high-frequency events and keep the point beneath the fingers/mouse
-    // fixed. A native WebKit gesture wins over its duplicate Ctrl+wheel stream.
-    let gestureActive = false;
-    let wheelSession: { anchor: ZoomAnchor; time: number; x: number; y: number } | null = null;
-    const eventPoint = (event: { clientX?: number; clientY?: number }) => {
-      const rect = scroll.getBoundingClientRect();
-      return {
-        x: clamp((event.clientX ?? rect.left + width / 2) - rect.left, 0, width),
-        y: clamp((event.clientY ?? rect.top + height / 2) - rect.top, 0, height),
-      };
-    };
-    const wheel = (event: WheelEvent) => {
-      if (!pdf || !(event.ctrlKey || event.metaKey)) return;
-      event.preventDefault();
-      if (gestureActive) return;
-      const point = eventPoint(event);
-      const now = performance.now();
-      if (
-        !wheelSession ||
-        now - wheelSession.time > 180 ||
-        Math.hypot(point.x - wheelSession.x, point.y - wheelSession.y) > 4
-      ) {
-        wheelSession = { anchor: captureZoom(point.x, point.y), time: now, ...point };
-      }
-      wheelSession.time = now;
-      setZoom(
-        (pendingZoom?.scale ?? currentScale) *
-          wheelScale(event.deltaY, event.deltaMode, event.ctrlKey && !event.metaKey && event.deltaMode === 0),
-        wheelSession.anchor,
-      );
-    };
-    let gestureBase = 1;
-    let gestureAnchor: ZoomAnchor;
-    const gestureStart = (event: Event) => {
-      if (!pdf) return;
-      event.preventDefault();
-      gestureActive = true;
-      wheelSession = null;
-      gestureBase = pendingZoom?.scale ?? currentScale;
-      const point = eventPoint(event as Event & { clientX?: number; clientY?: number });
-      gestureAnchor = captureZoom(point.x, point.y);
-    };
-    const gestureChange = (event: Event) => {
-      if (!pdf) return;
-      event.preventDefault();
-      if (!gestureActive) gestureStart(event);
-      const scale = (event as Event & { scale: number }).scale;
-      if (Number.isFinite(scale) && scale > 0) setZoom(gestureBase * scale, gestureAnchor);
-    };
-    const gestureEnd = (event: Event) => {
-      if (gestureActive) event.preventDefault();
-      gestureActive = false;
-      wheelSession = null;
-    };
-    scroll.addEventListener('wheel', wheel, { passive: false });
-    scroll.addEventListener('gesturestart', gestureStart, { passive: false });
-    scroll.addEventListener('gesturechange', gestureChange, { passive: false });
-    scroll.addEventListener('gestureend', gestureEnd, { passive: false });
     let unsubscribe: (() => void) | undefined;
     let unmounted = false;
     if (native)
@@ -1206,18 +1012,22 @@
         clearPreparation,
         (files) => workspace?.files(files),
         async () => {
-          remember();
+          viewer?.remember();
           await Promise.all([workspace?.flush(), ...[...notebook.notes.values()].map((n) => n.beforeQuit())]);
         },
       )
         .then((remove) => {
-          if (unmounted) remove();
-          else unsubscribe = remove;
+          if (unmounted) return remove();
+          unsubscribe = remove;
+          // A file opened by Finder or the CLI takes priority over the last tab.
+          // Wait for preparation listeners before requesting another file.
+          if (!navigationRequest && !preparing && initialWorkspace.active !== 'library')
+            void activateTab(initialWorkspace.active);
         })
         .catch((reason) => {
           error = errorMessage(reason);
         });
-    window.addEventListener('pagehide', remember);
+    window.addEventListener('pagehide', stashCurrent);
     const preferencesChanged = () =>
       (autoExpand = localStorage.getItem('smartreader-next.auto-expand') === 'true');
     window.addEventListener('workspace-preferences', preferencesChanged);
@@ -1229,33 +1039,20 @@
     focusChanged();
     window.addEventListener('focus', focusChanged);
     window.addEventListener('blur', focusChanged);
-    if (
-      (native || initialWorkspace.active.startsWith('note:')) &&
-      initialWorkspace.active !== 'library' &&
-      !pdf &&
-      !preparing
-    )
-      void activateTab(initialWorkspace.active);
+    if (!native && initialWorkspace.active.startsWith('note:')) void activateTab(initialWorkspace.active);
     return () => {
       unmounted = true;
       unsubscribe?.();
-      resize.disconnect();
-      cancelAnimationFrame(resizeFrame);
-      cancelAnimationFrame(zoomFrame);
       clearTimeout(hideTimer);
-      clearTimeout(saveTimer);
       clearTimeout(preparationTimer);
       if (preparing) void cancelPreparation(preparing.requestId);
-      scroll.removeEventListener('wheel', wheel);
-      scroll.removeEventListener('gesturestart', gestureStart);
-      scroll.removeEventListener('gesturechange', gestureChange);
-      scroll.removeEventListener('gestureend', gestureEnd);
-      window.removeEventListener('pagehide', remember);
+      window.removeEventListener('pagehide', stashCurrent);
       window.removeEventListener('workspace-preferences', preferencesChanged);
       window.removeEventListener('focus', focusChanged);
       window.removeEventListener('blur', focusChanged);
       generation++;
-      void disposeDocument();
+      void candidate?.task.destroy().catch(() => {});
+      void candidate?.source.close();
       for (const resource of resources.values()) {
         void resource.task.destroy().catch(() => {});
         void resource.source.close();
@@ -1266,6 +1063,7 @@
 
 <svelte:window
   bind:innerWidth={windowWidth}
+  onkeydowncapture={paneShortcut}
   onkeydown={keyboard}
   onpointerdown={(event) => {
     keyboardMode = false;
@@ -1344,7 +1142,7 @@
         {/if}
       {/if}
     </div>
-    {#if previewBar}
+    {#if previewBar && pdf}
       <div class="workspace-actions preview-scale lens" use:glint>
         <button aria-label="降低比例" title="缩小 · {shortcut('−')}" onclick={() => action('zoom-out')}>
           <Icon name="zoomOut" />
@@ -1424,6 +1222,7 @@
         >
           <Icon name="chat" />
         </button>
+        <SplitMenu {tiled} {split} {canSplit} single={singlePane} close={() => closePane(activeId)} />
         <button aria-label="专注阅读" title="专注阅读" onclick={() => action('focus')}>
           <Icon name="focus" />
         </button>
@@ -1467,6 +1266,7 @@
 
 <div
   class="reading-workspace"
+  class:tiled
   class:library-active={libraryOpen}
   class:focus-mode={focusMode && !libraryOpen}
   class:has-left={sidebar && Boolean(pdf || note)}
@@ -1512,57 +1312,105 @@
         aria-hidden="true"
       ></div>{/if}
 
-    <div class="reader-scroll" bind:this={scroller} {onscroll} aria-label="PDF 阅读区域" tabindex="-1">
-      {#if pdf && scroller && lastLayout}
+    <div
+      class="reading-surface"
+      class:with-navigation={tiled && pdf && sidebar}
+      bind:clientWidth={surfaceWidth}
+      bind:clientHeight={surfaceHeight}
+    >
+      {#each arranged.tiles as tile (tile.id)}
+        {@const pane = panes.get(tile.id)!}
+        {@const file = resources.get(pane.key)}
+        {@const entry = notebook.notes.get(pane.key)}
+        {@const selected = pane.id === activeId}
         <div
-          class="document"
-          style:width={`${contentWidth}px`}
-          style:height={`${lastLayout.top + lastLayout.height + 32}px`}
-          style:padding-top={`${layouts[firstPage].top}px`}
-          style:gap={`${GAP}px`}
+          class="reading-pane"
+          class:active={selected}
+          role="group"
+          aria-label={tiled ? `分屏 ${tile.id + 1}` : '文档视图'}
+          style:left={tiled ? `${tile.x}px` : undefined}
+          style:top={tiled ? `${tile.y}px` : undefined}
+          style:width={tiled ? `${tile.width}px` : undefined}
+          style:height={tiled ? `${tile.height}px` : undefined}
+          onpointerdowncapture={() => focusPane(pane.id)}
+          onfocusin={() => focusPane(pane.id)}
         >
-          {#each layouts.slice(firstPage, endPage) as layout, index (`${pdf.fingerprints[0]}-${firstPage + index}`)}
-            <PdfPage
-              {pdf}
-              {theme}
-              number={firstPage + index + 1}
-              {layout}
-              {rotation}
-              root={scroller}
-              onsized={sized}
-              onlink={followLink}
-              onerror={(reason) => {
-                error = errorMessage(reason);
-              }}
-              highlightQuery={searchOpen ? query : ''}
-            />
-          {/each}
+          {#if tiled}
+            <div class="pane-heading">
+              <select
+                aria-label="分屏文档"
+                value={pane.key}
+                onchange={(e) => {
+                  focusPane(pane.id);
+                  void activateTab(e.currentTarget.value);
+                }}
+              >
+                {#each tabs as tab (tab.key)}
+                  <option value={tab.key}>{tab.name}</option>
+                {/each}
+              </select>
+              {#if file}
+                <input
+                  type="number"
+                  aria-label="分屏页码"
+                  min="1"
+                  max={file.pdf.numPages}
+                  value={pane.viewer?.info().currentPage ?? 1}
+                  onchange={(e) => pane.viewer?.goTo(e.currentTarget.valueAsNumber)}
+                  onkeydown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur();
+                  }}
+                />
+              {/if}
+              <button title="关闭分屏" aria-label="关闭分屏" onclick={() => closePane(pane.id)}>
+                <Icon name="close" />
+              </button>
+            </div>
+          {/if}
+          <div class="pane-body">
+            {#if file}
+              {#key pane.key}
+                <PdfViewport
+                  bind:this={pane.viewer}
+                  pdf={file.pdf}
+                  initialSizes={file.sizes}
+                  initial={pane.positions.get(pane.key)}
+                  {theme}
+                  {chromeHeight}
+                  highlightQuery={selected && searchOpen ? query : ''}
+                  onerror={(reason) => (error = errorMessage(reason))}
+                />
+              {/key}
+            {:else if entry && NoteEditor}
+              {#key `${entry.key}:${entry.revision}`}
+                <NoteEditor
+                  bind:this={pane.editor}
+                  note={entry}
+                  outline={selected && sidebar && !focusMode}
+                  otherNotes={[...notebook.notes.values()]}
+                  activate={activateTab}
+                  save={(as) => void entry.flush(true, as)}
+                  toggleOutline={() => {
+                    sidebar = !sidebar;
+                    fitPanels('left');
+                  }}
+                  cite={noteCitation}
+                />
+                {#if selected && sidebar}<PanelDivider
+                    side="left"
+                    width={panels.left}
+                    onresize={(value) => resizePanel('left', value)}
+                  />{/if}
+              {/key}
+            {/if}
+          </div>
         </div>
-      {/if}
+      {/each}
+      {#each arranged.dividers as divider}
+        <TileDivider {divider} resize={(ratio) => (divider.split.ratio = ratio)} />
+      {/each}
     </div>
-
-    {#if note && NoteEditor}
-      {#key `${note.key}:${note.revision}`}
-        <NoteEditor
-          bind:this={editor}
-          {note}
-          outline={sidebar && !focusMode}
-          otherNotes={[...notebook.notes.values()]}
-          activate={activateTab}
-          save={(as) => void note?.flush(true, as)}
-          toggleOutline={() => {
-            sidebar = !sidebar;
-            fitPanels('left');
-          }}
-          cite={noteCitation}
-        />
-        {#if sidebar}<PanelDivider
-            side="left"
-            width={panels.left}
-            onresize={(value) => resizePanel('left', value)}
-          />{/if}
-      {/key}
-    {:else if !pdf && !loading && !preparing && !error}
+    {#if !note && !pdf && !loading && !preparing && !error}
       <div class="empty-state">
         <button class="open-document" disabled={choosing} aria-busy={choosing} onclick={chooseFile}>
           {choosing ? '正在选择文件…' : '打开 PDF 或 Markdown'}
@@ -1756,7 +1604,7 @@
               aria-labelledby="thumbnails-tab"
               bind:this={thumbnailRoot}
             >
-              {#if thumbnailRoot}{#each layouts as _, index (`${pdf.fingerprints[0]}-thumb-${index}`)}<Thumbnail
+              {#if thumbnailRoot}{#each resource?.sizes ?? [] as _, index (`${pdf.fingerprints[0]}-thumb-${index}`)}<Thumbnail
                     {pdf}
                     {theme}
                     number={index + 1}
@@ -1772,13 +1620,13 @@
                 {#each outline as item}<button
                     class="outline-item"
                     style:padding-left={`${12 + item.depth * 12}px`}
-                    onclick={() => followLink(item.dest)}
+                    onclick={() => viewer?.followLink(item.dest)}
                   >
                     {item.title}
                   </button>{/each}
               {:else}
                 <p class="sidebar-hint">这份文档没有目录</p>
-                {#each layouts as _, index}<button
+                {#each resource?.sizes ?? [] as _, index}<button
                     class="outline-item page-list-item"
                     class:current={currentPage === index + 1}
                     onclick={() => goTo(index + 1)}
@@ -1879,7 +1727,7 @@
           <ZoomControl
             scale={currentScale}
             bind:open={zoomOpen}
-            onzoom={(scale) => setZoom(scale)}
+            onzoom={(scale) => viewer?.setZoom(scale)}
             onfit={() => {
               void action('fit-width');
             }}
@@ -1901,10 +1749,10 @@
           >
             <Icon name={theme === 'light' ? 'moon' : 'sun'} />
           </button>
-          {#if navigation.length}<button
+          {#if view?.canGoBack}<button
               class="icon-button"
               aria-label="返回上次位置"
-              onclick={returnToPosition}
+              onclick={() => viewer?.returnToPosition()}
             >
               <Icon name="back" />
             </button>{/if}

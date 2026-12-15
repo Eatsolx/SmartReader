@@ -116,7 +116,7 @@ export function importConversations(source: string): Conversation[] {
       : [root]; // Also accepts this application's original single-conversation exports.
   if (!Array.isArray(values) || !values.length || values.length > 100)
     throw Error('一次可导入 1–100 段会话。');
-  return values.map((input) => {
+  const imported = values.map((input) => {
     const c = record(input);
     if (!Array.isArray(c.messages) || c.messages.length > 10000) throw Error('会话消息超出限制。');
     const out = newConversation(text(c.documentId, 512, ''), text(c.documentName, 2048, ''), '');
@@ -147,6 +147,18 @@ export function importConversations(source: string): Conversation[] {
     // Never import a provider, key, endpoint, tool capability or another record's ID.
     return out;
   });
+  // Resolve links only within this backup, never against a live conversation.
+  const ids = new Map(values.map((v, i) => [v.id, imported[i]]));
+  for (const [i, raw] of values.entries()) {
+    const c = imported[i];
+    const parent = typeof raw.parentId === 'string' && ids.get(raw.parentId);
+    if (!parent || parent === c || parent.documentId !== c.documentId) continue;
+    c.parentId = parent.id;
+    const count = raw.inheritedCount;
+    if (Number.isInteger(count) && count >= 0 && count <= Math.min(parent.messages.length, c.messages.length))
+      c.inheritedCount = count;
+  }
+  return imported;
 }
 export function conversationPackage(conversations: Conversation[]): string {
   const localOnly = new Set(['remote', 'remoteId', 'request', 'pendingCompact', 'providerId', 'documentKey']);
@@ -156,19 +168,59 @@ export function conversationPackage(conversations: Conversation[]): string {
     2,
   );
 }
-export function forkConversation(source: Conversation, through: number): Conversation {
-  if (!Number.isInteger(through) || through < 0 || through >= source.messages.length)
+export function forkConversation(source: Conversation, through: number, number = 1): Conversation {
+  if (!Number.isInteger(through) || through < -1 || through >= source.messages.length)
     throw Error('无效的分支位置。');
   const out = newConversation(source.documentId, source.documentName, source.providerId);
   out.documentKey = source.documentKey;
-  out.title = `${source.title} · 分支`.slice(0, 80);
+  out.title =
+    through < 0
+      ? `分支 ${number}`
+      : `分支 ${number} · ${source.title.replace(/^分支 \d+ · /, '')}`.slice(0, 80);
   out.parentId = source.id;
+  out.inheritedCount = through + 1;
   out.mode = source.mode;
+  out.context = source.context;
   out.messages = (JSON.parse(JSON.stringify(source.messages.slice(0, through + 1))) as Message[]).map(
-    (m) => ({ ...m, id: uid(), tools: m.tools?.map((t) => ({ ...t, id: uid() })) }),
+    ({ remoteId, request, ...m }) => ({ ...m, id: uid(), tools: m.tools?.map((t) => ({ ...t, id: uid() })) }),
   );
+  // A later retry only superseded this answer in the source conversation.
+  const last = out.messages.at(-1);
+  if (last?.superseded) delete last.superseded;
   // A summary can contain facts from after the branch point. Use originals instead.
   return out;
+}
+
+/** Walk in display order. Orphans and malformed backup cycles remain navigable. */
+export function branchFamily(items: Conversation[], current: Conversation) {
+  const byId = new Map(items.map((c) => [c.id, c]));
+  const seen = new Set<string>();
+  let root = current;
+  while (root.parentId && !seen.has(root.id)) {
+    seen.add(root.id);
+    const parent = byId.get(root.parentId);
+    if (!parent) break;
+    root = parent;
+  }
+  seen.clear();
+  const children = new Map<string, Conversation[]>();
+  for (const item of items) {
+    if (!item.parentId) continue;
+    const group = children.get(item.parentId) ?? [];
+    group.push(item);
+    children.set(item.parentId, group);
+  }
+  const result: { session: Conversation; depth: number }[] = [];
+  const stack = [{ session: root, depth: 0 }];
+  while (stack.length) {
+    const row = stack.pop()!;
+    if (seen.has(row.session.id)) continue;
+    seen.add(row.session.id);
+    result.push(row);
+    for (const child of children.get(row.session.id) ?? [])
+      stack.push({ session: child, depth: row.depth + 1 });
+  }
+  return result;
 }
 export function matchesConversation(c: Conversation, query: string): boolean {
   const q = query.trim().toLocaleLowerCase();

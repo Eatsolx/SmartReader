@@ -88,7 +88,7 @@
   }
 </script>
 
-{#snippet actions()}
+{#snippet actions(inMenu = false)}
   <button aria-label="复制消息" title={copied ? '已复制' : '复制消息'} onclick={copy}>
     <Icon name={copied ? 'check' : 'copy'} />{copied ? '已复制' : '复制'}
   </button>
@@ -96,8 +96,14 @@
       <Icon name="note" />编辑为新分支
     </button>{/if}
   {#if onretry}<button {disabled} title="重试" onclick={onretry}><Icon name="rotate" />重试</button>{/if}
-  {#if onfork}<button {disabled} title="从此处分支" onclick={onfork}>
-      <Icon name="branch" />从此处分支
+  {#if onfork}<button
+      class="branch-action"
+      {disabled}
+      aria-label="从此处分支"
+      title="从此处分支"
+      onclick={onfork}
+    >
+      <Icon name="branch" />{inMenu ? '从此处分支' : '分支'}
     </button>{/if}
   {#if message.status === 'done'}
     {#if oninsert}<button title="插入笔记" onclick={oninsert}><Icon name="note" />插入笔记</button>{/if}
@@ -117,7 +123,7 @@
     ontoggle={(e) => (menuOpen = e.currentTarget.matches(':popover-open'))}
   >
     {#if menuOpen}
-      {@render actions()}
+      {@render actions(true)}
     {/if}
   </div>
   {#if message.attachments.length}<div class="message-attachments">

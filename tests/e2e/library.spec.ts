@@ -248,9 +248,8 @@ test('automatically recognizes scanned PDFs after one-time consent and remembers
     .getByRole('dialog', { name: '允许元数据检索' })
     .getByRole('button', { name: '允许并继续', exact: true })
     .click();
-  await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('metadata-requests') || '[]').length))
-    .toBe(2);
+  await expect(page.getByRole('status')).toContainText('已识别 2 份，补全 2 份资料', { timeout: 15000 });
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('metadata-requests')!))).toHaveLength(2);
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('library-test')!));
   expect(stored.items.every((i: { value: { doi: string } }) => i.value.doi === '10.1234/published')).toBe(
     true,

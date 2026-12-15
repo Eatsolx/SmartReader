@@ -275,6 +275,28 @@ R"JS(
     await wait(()=>window.desktopSmokeNativeAppearance?.theme==='light','native light appearance');
     if (!window.desktopSmokeNativeAppearance.matches) throw Error('Cannot restore native light appearance');
     await wait(()=>paperPixel()?.join(',')==='255,255,255,255','restored PDF paper');
+    if (window.desktopSmokeCli && !window.desktopSmokeAi) {
+      const split = async label => {
+        document.querySelector('button[aria-label="分屏"]').click();
+        const menu = document.querySelector('.split-menu:popover-open');
+        [...menu.querySelectorAll('button')].find(b=>b.textContent.includes(label)).click();
+        await wait(()=>document.querySelector('.reading-pane.active canvas.ready'),label);
+      };
+      await split('向左分屏');
+      await wait(()=>document.querySelectorAll('.reading-pane').length===2,'two native PDF views');
+      await split('向下分屏');
+      await wait(()=>document.querySelectorAll('.reading-pane').length===3,'three native PDF views');
+      const fields = [...document.querySelectorAll('input[aria-label="分屏页码"]')];
+      const original = fields[2].value;
+      const target = original==='3'?'4':'3';
+      fields[1].value=target;
+      fields[1].dispatchEvent(new Event('change',{bubbles:true}));
+      await wait(()=>document.querySelector(`.reading-pane.active [data-page="${target}"] canvas.ready`),'independent native page');
+      if(fields[2].value!==original) throw Error('Another pane changed pages');
+      await split('仅保留当前分屏');
+      await wait(()=>document.querySelectorAll('.reading-pane').length===1,'restore single pane');
+      post({stage:'native-split-pass',original,target});
+    }
     if (window.desktopSmokeAi) {
       const internals=window.__TAURI_INTERNALS__, invoke=(cmd,args)=>internals.invoke(cmd,args);
       if(window.desktopSmokeAiReuse){const previous=await invoke('ai_list',{kind:'conversations'});if(!previous.some(row=>row.id==='native-persist-test')||!previous.some(row=>row.messages?.some(m=>m.text.includes('原生流式回答'))))throw Error('Conversation did not survive native app restart');}

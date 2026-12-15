@@ -204,6 +204,37 @@ test('keeps document drafts independent while a previous document reply continue
   await expect(page.locator('.document-tab.active')).toContainText('AI paper');
   await expect(page.locator('.chat-message').last()).toContainText('Original document answer');
 });
+test('follows the focused split without mixing document context or drafts', async ({ page }) => {
+  const bodies: string[] = [];
+  await page.route(`${endpoint}/**`, async (route) => {
+    bodies.push(route.request().postData()!);
+    await route.fulfill(answer('pane reply'));
+  });
+  await setup(page);
+  const input = page.getByLabel('聊天输入', { exact: true });
+  await input.fill('private paper A draft');
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+ArrowRight');
+  await expect(page.locator('.reading-pane')).toHaveCount(2);
+  await page.getByLabel('选择 PDF 文件', { exact: true }).setInputFiles({
+    name: 'Second.pdf',
+    mimeType: 'application/pdf',
+    buffer: pdfFixture(3),
+  });
+  await expect(page.locator('.document-tab.active')).toHaveText(/Second/);
+  await expect(input).toHaveValue('');
+  await input.fill('question about B');
+  await input.press('Enter');
+  await approve(page);
+  await expect(page.locator('.chat-message').last()).toContainText('pane reply');
+  expect(bodies[0]).toContain('Second.pdf');
+  expect(bodies[0]).not.toMatch(/private paper A draft|AI paper\.pdf|Page 12\./);
+  await page.keyboard.press('ControlOrMeta+Alt+ArrowLeft');
+  await expect(input).toHaveValue('private paper A draft');
+  await expect(page.locator('.chat-message')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+Alt+ArrowRight');
+  await expect(page.locator('.chat-message').first()).toContainText('question about B');
+});
+
 // Browser File permissions cannot survive reload. Native opaque handles are
 // restored separately by the two-process desktop workspace test.
 async function reopenBrowserPdf(page: Page) {
@@ -664,6 +695,102 @@ test('respects disabled document context through first-send consent and restores
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
+test('translates only the selection in a floating window without opening or modifying chat', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route(`${endpoint}/**`, async (route) => {
+    requests.push(route.request().postData()!);
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'data: {"choices":[{"delta":{"content":"选中的译文"}}]}\n\ndata: [DONE]\n\n',
+    });
+  });
+  await setup(page);
+  const input = page.getByLabel('聊天输入', { exact: true });
+  await input.fill('private unsent draft');
+  await page.getByRole('button', { name: '关闭 AI 对话' }).click();
+  await expect
+    .poll(() =>
+      page
+        .locator('.pdf-page')
+        .first()
+        .evaluate(
+          (el) =>
+            el.querySelector('.textLayer span') &&
+            Math.abs(el.clientWidth - innerWidth) < 2 &&
+            Math.abs(
+              (el.querySelector<HTMLCanvasElement>('canvas.ready')?.width ?? 0) / devicePixelRatio -
+                el.clientWidth,
+            ) < 2,
+        ),
+    )
+    .toBe(true);
+  await page
+    .locator('.textLayer span')
+    .filter({ hasText: 'Searchable text' })
+    .first()
+    .evaluate((span) => {
+      const range = document.createRange();
+      range.selectNodeContents(span);
+      const s = getSelection()!;
+      s.removeAllRanges();
+      s.addRange(range);
+      span.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    });
+  await page.getByRole('button', { name: '翻译', exact: true }).click();
+  const popover = page.getByRole('dialog', { name: '划词翻译' });
+  await popover.getByText('同意并翻译').click();
+  await expect(popover).toContainText('选中的译文');
+  await popover.getByLabel('翻译目标语言').selectOption('日语');
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]).toContain('日语');
+  for (const body of requests) {
+    expect(body).toContain('Searchable text');
+    expect(body).not.toContain('Quiet reading.');
+    expect(body).not.toContain('private unsent draft');
+  }
+  await expect(page.locator('.ai-panel')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await page.getByRole('button', { name: '打开 AI 对话', exact: true }).click();
+  await expect(input).toHaveValue('private unsent draft');
+  await expect(page.locator('.chat-message')).toHaveCount(0);
+});
+
+test('forks an earlier answer and sends only the shared prefix to each branch', async ({ page }) => {
+  const requests: string[] = [];
+  await page.route(`${endpoint}/**`, async (route) => {
+    requests.push(route.request().postData()!);
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: `data: {"choices":[{"delta":{"content":"reply-${requests.length}"}}]}\n\ndata: [DONE]\n\n`,
+    });
+  });
+  await setup(page);
+  const send = async (text: string, turn: number) => {
+    const input = page.getByLabel('聊天输入', { exact: true });
+    await input.fill(text);
+    await input.press('Enter');
+    if (turn === 1) await approve(page);
+    await expect(page.locator('.chat-message').last()).toContainText(`reply-${turn}`);
+  };
+  await send('shared question', 1);
+  await send('only in original', 2);
+  await page.getByRole('article', { name: 'AI 回复' }).first().getByTitle('从此处分支').click();
+  await expect(page.locator('.branch-boundary')).toBeVisible();
+  await send('only in child', 3);
+  expect(requests[2]).toContain('reply-1');
+  expect(requests[2]).not.toContain('only in original');
+  expect(requests[2]).not.toContain('reply-2');
+  await page.getByLabel('切换分支').selectOption({ index: 0 });
+  await send('original continued', 4);
+  expect(requests[3]).toContain('reply-2');
+  expect(requests[3]).not.toContain('only in child');
+  await page.getByLabel('切换分支').selectOption({ index: 1 });
+  await expect(page.locator('.chat-message').last()).toContainText('reply-3');
 });
 
 test('manages searchable pinned/archived sessions, independent edit branches and portable history', async ({

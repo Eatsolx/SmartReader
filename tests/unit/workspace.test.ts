@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  branchFamily,
   conversationPackage,
   forkConversation,
   importConversations,
@@ -112,6 +113,23 @@ describe('portable conversations', () => {
   it('searches archived content and attachments without requiring a model', () => {
     expect(matchesConversation(fixture(), 'uniqueevidence')).toBe(true);
     expect(matchesConversation(fixture(), 'unrelated')).toBe(false);
+  });
+  it('branches from a replaced answer and relinks only backed-up relatives', () => {
+    const c = fixture();
+    c.messages[1].superseded = true;
+    c.messages.push({ ...c.messages[1], id: 'm3', text: 'later retry', superseded: false });
+    const child = forkConversation(c, 1);
+    expect(child.messages.at(-1)?.superseded).toBeFalsy();
+    expect(c.messages[1].superseded).toBe(true);
+    const grandchild = forkConversation(child, 0, 2);
+    const items = importConversations(conversationPackage([child, c, grandchild]));
+    expect(branchFamily(items, items[2]).map(({ session, depth }) => [session.id, depth])).toEqual([
+      [items[1].id, 0],
+      [items[0].id, 1],
+      [items[2].id, 2],
+    ]);
+    expect(items[0].inheritedCount).toBe(2);
+    expect(importConversations(conversationPackage([child]))[0].parentId).toBeUndefined();
   });
 });
 describe('bounded current-document Agent', () => {

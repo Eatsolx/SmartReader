@@ -81,7 +81,7 @@ export async function referenceList(
 export function flashArea(page: number, rotation: number, attachment?: Citation) {
   const anchor = attachment?.anchor;
   if (!anchor?.area || anchor.rotation !== rotation || attachment?.page !== page) return;
-  const host = document.querySelector<HTMLElement>(`.pdf-page[data-page="${page}"]`);
+  const host = document.querySelector<HTMLElement>(`.reading-pane.active .pdf-page[data-page="${page}"]`);
   if (!host) return;
   const [left, top, width, height] = anchor.area.map((v) => `${v * 100}%`);
   const mark = document.createElement('div');

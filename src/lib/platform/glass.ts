@@ -18,6 +18,7 @@ const symbols: Record<string, string> = {
   search: 'magnifyingglass',
   chat: 'bubble.left',
   focus: 'viewfinder',
+  split: 'rectangle.split.2x1',
   more: 'ellipsis',
   back: 'arrow.left',
   plus: 'plus',
@@ -29,7 +30,8 @@ const symbols: Record<string, string> = {
 };
 const controls =
   '.workspace-actions,.toolbar,.note-tools,.library-main-actions,.sidebar-tabs,.chat-mode,.quote-to-chat';
-const blockers = 'dialog[open],.dialog-shade,.loading-card,.region-capture,.drop-indicator';
+const blockers =
+  'dialog[open],.dialog-shade,.loading-card,.region-capture,.drop-indicator,.translation,.split-menu:popover-open';
 const itemSelector =
   ':scope > button,:scope > .tool-gap,:scope > .toolbar-divider,:scope > .page-control,:scope > .zoom-control > button,:scope > .library-import-wrap > button';
 
@@ -115,7 +117,9 @@ export function installGlass() {
     }
     if (!native) {
       paintLenses(
-        document.querySelector('.preview-bar,.focus-mode:not(.library-active)') ? visible : [],
+        document.querySelector('.reading-workspace:not(.tiled,.library-active) .reader-scroll')
+          ? visible
+          : [],
         clear,
       );
       return;

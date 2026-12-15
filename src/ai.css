@@ -483,14 +483,43 @@ html[data-theme='dark'] .ai-error {
   font: inherit;
 }
 .thread-parent {
-  font-size: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
   color: var(--muted);
-  padding: 7px 16px;
+  padding: 0 16px 8px;
   border-bottom: 1px solid var(--line);
   line-height: 1.6;
 }
+.thread-parent select {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-overflow: ellipsis;
+}
 .thread-parent button {
-  font-size: 10px;
+  font-size: 12px;
+  color: var(--mac-accent);
+  white-space: nowrap;
+}
+.branch-boundary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 18px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.branch-boundary::before,
+.branch-boundary::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
 }
 .safe-markdown p {
   margin: 0 0 12px;

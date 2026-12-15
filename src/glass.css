@@ -165,7 +165,7 @@
 }
 /* Fade only the part of the page that scrolls under the controls. Filtering
    the brightness of the bar itself would also recolor the bare margins. */
-:root[data-window-backdrop] .preview-bar ~ .reading-workspace .reader-scroll {
+:root[data-window-backdrop] .preview-bar ~ .reading-workspace:not(.tiled) .reader-scroll {
   mask-image: linear-gradient(#0006, #0008 calc(var(--chrome-height) - 24px), #000 var(--chrome-height));
 }
 :root[data-window-backdrop] .preview-bar::before {

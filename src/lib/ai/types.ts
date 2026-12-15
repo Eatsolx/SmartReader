@@ -75,6 +75,7 @@ export type Conversation = {
   archived?: boolean;
   mode?: 'chat' | 'agent';
   parentId?: string;
+  inheritedCount?: number;
   remote?: string;
   scroll?: number;
   unread?: boolean;
@@ -90,6 +91,7 @@ export type Preferences = {
   autoContext: boolean;
   consent: boolean;
   consentProvider?: string;
+  translationProvider?: string;
   selectedProvider: string;
 };
 export const defaultPreferences: Preferences = {

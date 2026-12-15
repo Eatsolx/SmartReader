@@ -1,15 +1,20 @@
+<script module lang="ts">
+  import type { Note } from '../lib/markdown/notes.svelte';
+  import { EditorView } from '@codemirror/view';
+  const views = new WeakMap<Note, Set<EditorView>>();
+</script>
+
 <script lang="ts">
   import { glint } from '../lib/glint';
   import Icon from './Icon.svelte';
   import { onMount } from 'svelte';
-  import { EditorState } from '@codemirror/state';
-  import { EditorView, keymap, drawSelection, placeholder } from '@codemirror/view';
+  import { EditorState, Transaction } from '@codemirror/state';
+  import { keymap, drawSelection, placeholder } from '@codemirror/view';
   import { defaultKeymap, history, historyKeymap, undo, redo } from '@codemirror/commands';
   import { markdown } from '@codemirror/lang-markdown';
   import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language';
   import { searchKeymap, openSearchPanel, search } from '@codemirror/search';
   import { previewField, sourceMode, composition } from '../lib/markdown/live';
-  import type { Note } from '../lib/markdown/notes.svelte';
   import { uid, type Attachment } from '../lib/ai/types';
   import type { Citation } from '../lib/ai/citations';
   import Markdown from './Markdown.svelte';
@@ -89,7 +94,7 @@
   let location = $state<number>();
   function source(value: boolean) {
     data.source = value;
-    view.dispatch({ effects: sourceMode.of(value) });
+    for (const other of views.get(note) ?? []) other.dispatch({ effects: sourceMode.of(value) });
     note.schedule();
     view.focus();
   }
@@ -178,7 +183,11 @@
   }
   onMount(() => {
     const active = note;
+    const siblings = views.get(active) ?? new Set<EditorView>();
+    views.set(active, siblings);
+    const peer = siblings.values().next().value;
     const state =
+      peer?.state ??
       active.state ??
       EditorState.create({
         doc: data.text,
@@ -195,6 +204,9 @@
           EditorView.contentAttributes.of({ 'aria-label': 'Markdown 编辑器', spellcheck: 'false' }),
           previewField,
           EditorView.domEventHandlers({
+            focus: (_, v) => {
+              active.data.cursor = v.state.selection.main.head;
+            },
             compositionstart: (_, v) => {
               v.dispatch({ effects: composition.of(true) });
             },
@@ -207,7 +219,17 @@
             },
           }),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) active.update(update.state.doc.toString());
+            if (update.docChanged && !update.transactions.some((t) => t.annotation(Transaction.remote))) {
+              active.update(update.state.doc.toString());
+              // Map sibling cursors through the edit without recording it in their undo stacks.
+              for (const other of siblings) {
+                if (other !== update.view)
+                  other.dispatch({
+                    changes: update.changes,
+                    annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+                  });
+              }
+            }
             if (update.selectionSet) {
               active.data.cursor = update.state.selection.main.head;
               active.schedule();
@@ -216,6 +238,7 @@
         ],
       });
     view = new EditorView({ state, parent: host });
+    siblings.add(view);
     // EditorState survives tab switches; the paste target belongs to this view.
     view.dom.addEventListener(
       'paste',
@@ -229,10 +252,11 @@
     );
     if (data.source) view.dispatch({ effects: sourceMode.of(true) });
     view.scrollDOM.scrollTop = data.scroll;
-    view.focus();
+    if (host.closest('.reading-pane.active')) view.focus();
     const revision = active.revision;
     return () => {
-      if (active.revision === revision) active.state = view.state;
+      siblings.delete(view);
+      if (active.revision === revision && !siblings.size) active.state = view.state;
       view.destroy();
       void active.flush();
     };

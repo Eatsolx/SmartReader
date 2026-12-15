@@ -121,7 +121,9 @@
   }
   async function preference<K extends keyof Preferences>(name: K, value: Preferences[K]) {
     try {
-      await onpreferences({ ...preferences, [name]: value });
+      const next = { ...preferences, [name]: value };
+      if (name === 'consent' && !value) delete next.translationProvider;
+      await onpreferences(next);
     } catch (e) {
       error = String(e);
     }
@@ -246,7 +248,7 @@
                   key = e.currentTarget.value;
                   keyChanged = true;
                 }}
-                placeholder={editing.hasKey ? '已保存；留空不更改' : '本机服务可留空'}
+                placeholder={editing.hasKey ? '已保存；留空不更改' : '无需认证时可留空'}
               />
             </label>
             <p class="ai-muted">

@@ -73,10 +73,87 @@
 .preview-bar ~ .reading-workspace main {
   overflow: visible;
 }
-.preview-bar ~ .reading-workspace .reader-scroll {
+.preview-bar ~ .reading-workspace:not(.tiled) .reader-scroll {
   top: calc(-1 * var(--chrome-height));
   scroll-padding-top: var(--chrome-height);
   overflow-anchor: none;
+}
+.reading-surface,
+.reading-pane,
+.pane-body {
+  position: absolute;
+  inset: 0;
+}
+.reading-surface.with-navigation {
+  left: var(--left-panel);
+}
+.tiled .reading-pane {
+  right: auto;
+  bottom: auto;
+  overflow: hidden;
+  border-radius: 9px;
+  container-type: inline-size;
+}
+.tiled .pane-body {
+  top: 30px;
+  --left-panel: min(var(--nav-width), 44cqw);
+}
+.tiled .pane-body .reader-scroll {
+  left: 0;
+  overflow-anchor: none;
+}
+.tiled .pane-body .cm-editor .cm-content {
+  padding: 24px clamp(12px, 5cqw, 48px) 25vh;
+}
+.pane-heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 0 6px 0 10px;
+  background: var(--well);
+  color: var(--muted);
+}
+.reading-pane.active .pane-heading {
+  color: var(--mac-accent);
+  background: color-mix(in srgb, var(--mac-accent) 11%, transparent);
+}
+.pane-heading select,
+.pane-heading input {
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  border-radius: 6px;
+  padding: 2px;
+}
+.pane-heading select {
+  flex: 1;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.pane-heading input {
+  width: 46px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pane-heading :is(select, input, button):hover {
+  background: var(--hover);
+}
+.pane-heading button {
+  padding: 2px;
+}
+.pane-heading svg {
+  width: 16px;
+  height: 16px;
+}
+@container (max-width: 148px) {
+  .pane-heading input {
+    display: none;
+  }
 }
 .preview-bar .window-location {
   position: relative;
