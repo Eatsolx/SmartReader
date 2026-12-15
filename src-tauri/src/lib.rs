@@ -30,6 +30,11 @@ fn queue_file(app: &tauri::AppHandle, path: &Path) {
                     }
                 }
                 let _ = app.emit("reader-document", &info);
+                // On cold start, frontend_ready shows the window after the
+                // document and quit listeners have been installed.
+                if !app.state::<FrontendReady>().0.load(Ordering::Acquire) {
+                    return;
+                }
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();
