@@ -175,7 +175,9 @@
       void tick().then(() => composer?.focus());
     } else
       document
-        .querySelector<HTMLElement>('.reading-pane.active :is(.reader-scroll, .cm-content)')
+        .querySelector<HTMLElement>(
+          '.reading-pane.active :is(.reader-scroll, .note-preview, .editor-host:not([hidden]) .cm-content)',
+        )
         ?.focus({ preventScroll: true });
   }
   function restore(fresh = false) {

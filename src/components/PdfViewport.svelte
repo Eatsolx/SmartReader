@@ -14,6 +14,7 @@
     pdf,
     initialSizes,
     initial,
+    tiled,
     theme,
     chromeHeight,
     highlightQuery,
@@ -22,6 +23,7 @@
     pdf: PDFDocumentProxy;
     initialSizes: PageSize[];
     initial?: ReadingPosition;
+    tiled: boolean;
     theme: Theme;
     chromeHeight: number;
     highlightQuery: string;
@@ -30,7 +32,7 @@
   const restored = untrack(() => initial ?? readPosition(pdf.fingerprints[0] ?? '', pdf.numPages));
   let scroller = $state<HTMLDivElement>();
   let sizes = $state<PageSize[]>(untrack(() => [...initialSizes]));
-  let zoom = $state<Zoom>(restored?.zoom ?? 'width');
+  let zoom = $state<Zoom>(untrack(() => (tiled ? 'width' : (restored?.zoom ?? 'width'))));
   let rotation = $state(restored?.rotation ?? 0);
   let width = $state(1040);
   let height = $state(780);
@@ -215,6 +217,8 @@
         // Keep the gap above a page instead of snapping it to the top edge.
         const anchor = readingAnchor();
         const gap = Math.max(0, (layouts[anchor.page]?.top ?? 0) - scroll.scrollTop);
+        // A fixed magnification chosen for a wider pane can crop both margins.
+        if (tiled && typeof zoom === 'number' && Math.abs(width - nextWidth) >= 0.5) zoom = 'width';
         width = nextWidth;
         height = nextHeight;
         void tick().then(() => {

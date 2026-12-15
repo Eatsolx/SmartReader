@@ -33,6 +33,7 @@
   .in-library,
   .preview-bar,
   .revealed,
+  :has(.split-menu:popover-open),
   :has(:focus-visible),
   .keyboard-mode:focus-within
 ) {
@@ -91,12 +92,22 @@
   right: auto;
   bottom: auto;
   overflow: hidden;
-  border-radius: 9px;
   container-type: inline-size;
 }
+.tiled .reading-pane.active::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  background: color-mix(in srgb, var(--workspace-selection) 65%, transparent);
+  pointer-events: none;
+  z-index: 2;
+}
 .tiled .pane-body {
-  top: 30px;
   --left-panel: min(var(--nav-width), 44cqw);
+}
+.tiled .pdf-page {
+  border-radius: 0;
 }
 .tiled .pane-body .reader-scroll {
   left: 0;
@@ -105,55 +116,19 @@
 .tiled .pane-body .cm-editor .cm-content {
   padding: 24px clamp(12px, 5cqw, 48px) 25vh;
 }
-.pane-heading {
+.window-location .pane-title {
   display: flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
-  font-size: 12px;
-  font-weight: 500;
-  padding: 0 6px 0 10px;
-  background: var(--well);
-  color: var(--muted);
-}
-.reading-pane.active .pane-heading {
-  color: var(--mac-accent);
-  background: color-mix(in srgb, var(--mac-accent) 11%, transparent);
-}
-.pane-heading select,
-.pane-heading input {
-  min-width: 0;
-  border: none;
-  background: transparent;
+  gap: 3px;
+  max-width: 100%;
   font: inherit;
-  color: inherit;
-  border-radius: 6px;
-  padding: 2px;
+  padding: 0;
 }
-.pane-heading select {
-  flex: 1;
-  cursor: pointer;
-  text-overflow: ellipsis;
-}
-.pane-heading input {
-  width: 46px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.pane-heading :is(select, input, button):hover {
-  background: var(--hover);
-}
-.pane-heading button {
-  padding: 2px;
-}
-.pane-heading svg {
-  width: 16px;
-  height: 16px;
-}
-@container (max-width: 148px) {
-  .pane-heading input {
-    display: none;
-  }
+.pane-title svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  stroke-width: 2;
 }
 .preview-bar .window-location {
   position: relative;

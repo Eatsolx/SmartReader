@@ -6,12 +6,16 @@
     tiled,
     split,
     canSplit,
+    choose,
+    preview,
     single,
     close,
   }: {
     tiled: boolean;
     split: (direction: Direction) => void;
     canSplit: (direction: Direction) => boolean;
+    choose: () => void;
+    preview?: () => void;
     single: () => void;
     close: () => void;
   } = $props();
@@ -40,6 +44,18 @@
   <Icon name="split" />
 </button>
 <div class="split-menu" bind:this={menu} popover="auto" role="group" aria-label="分屏布局">
+  {#if preview}
+    <button
+      disabled={!canSplit('right')}
+      onclick={() => {
+        menu.hidePopover();
+        preview?.();
+      }}
+    >
+      <Icon name="eye" />在右侧预览
+    </button>
+    <hr />
+  {/if}
   {#each directions as [dir, label, arrow]}
     <button
       disabled={!canSplit(dir)}
@@ -53,6 +69,14 @@
   {/each}
   {#if tiled}
     <hr />
+    <button
+      onclick={() => {
+        menu.hidePopover();
+        choose();
+      }}
+    >
+      切换分屏文档…
+    </button>
     <button
       onclick={() => {
         menu.hidePopover();

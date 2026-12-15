@@ -7,7 +7,7 @@
 <script lang="ts">
   import { glint } from '../lib/glint';
   import Icon from './Icon.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { EditorState, Transaction } from '@codemirror/state';
   import { keymap, drawSelection, placeholder } from '@codemirror/view';
   import { defaultKeymap, history, historyKeymap, undo, redo } from '@codemirror/commands';
@@ -43,8 +43,27 @@
     dialog = $state<HTMLDialogElement>();
   let proposal = $state<{ selection: Attachment; text: string }>(),
     warning = $state('');
-  let imagePicker: HTMLInputElement,
+  let imagePicker = $state<HTMLInputElement>(),
     imageError = $state('');
+  let preview = $state(false);
+  let article = $state<HTMLElement>();
+
+  export function isPreview() {
+    return preview;
+  }
+  export function focusContent() {
+    if (preview) article?.focus({ preventScroll: true });
+    else view.focus();
+  }
+  export async function setPreview(enabled: boolean, focus = true) {
+    const scroll = view.scrollDOM;
+    const fraction = scroll.scrollTop / Math.max(1, scroll.scrollHeight - scroll.clientHeight);
+    preview = enabled;
+    await tick();
+    if (!host?.isConnected) return;
+    if (article && enabled) article.scrollTop = fraction * (article.scrollHeight - article.clientHeight);
+    if (focus) focusContent();
+  }
 
   // The hot edge belongs to the editor, so a hidden toolbar never becomes
   // the target of a click, a drag selection, or a wheel event.
@@ -99,16 +118,25 @@
     view.focus();
   }
   function go(from: number, to = from) {
+    if (preview) void setPreview(false);
     view.dispatch({
       selection: { anchor: from, head: to },
       effects: EditorView.scrollIntoView(from, { y: 'center' }),
     });
     view.focus();
   }
-  export function find() {
+  export async function find() {
+    if (preview) await setPreview(false);
     openSearchPanel(view);
   }
   export function selection(): Attachment | undefined {
+    if (preview) {
+      const range = window.getSelection();
+      if (!range || !article?.contains(range.anchorNode) || !article.contains(range.focusNode)) return;
+      const text = range.toString().trim().slice(0, 24000);
+      if (!text) return;
+      return { id: uid(), type: 'text', name: '文档引用 · 预览', text, documentId: note.key };
+    }
     const { from, to, empty } = view.state.selection.main;
     if (empty) return;
     const page = data.text.slice(0, from).split(/\n\s*\n/).length;
@@ -141,6 +169,7 @@
     go(before ? before.index! + before[0].length : 0);
   }
   export function append(text: string) {
+    if (preview) void setPreview(false);
     const end = view.state.doc.length;
     const insert = (end ? '\n\n' : '') + text;
     view.dispatch({
@@ -252,7 +281,8 @@
     );
     if (data.source) view.dispatch({ effects: sourceMode.of(true) });
     view.scrollDOM.scrollTop = data.scroll;
-    if (host.closest('.reading-pane.active')) view.focus();
+    const pane = host.closest('.reading-pane.active');
+    if (pane && !pane.querySelector('.pane-picker')) view.focus();
     const revision = active.revision;
     return () => {
       siblings.delete(view);
@@ -267,7 +297,14 @@
   {#if outline}
     <nav aria-label="笔记导航">
       <strong>目录</strong>
-      {#each headings as h}<button style:padding-left={`${h[1].length * 10}px`} onclick={() => go(h.index!)}>
+      {#each headings as h, index}<button
+          style:padding-left={`${h[1].length * 10}px`}
+          onclick={() => {
+            if (article)
+              article.querySelectorAll('h1,h2,h3,h4,h5,h6')[index]?.scrollIntoView({ block: 'start' });
+            else go(h.index!);
+          }}
+        >
           {h[2]}
         </button>{/each}
       <strong>笔记</strong>
@@ -277,45 +314,57 @@
     </nav>
   {/if}
   <MarkdownActions onpage={cite}>
-    <div class="editor-host" bind:this={host}></div>
+    <div class="editor-host" hidden={preview} bind:this={host}></div>
   </MarkdownActions>
+  {#if preview}
+    <article class="note-preview" aria-label="Markdown 预览" tabindex="-1" bind:this={article}>
+      {#if data.text.trim()}
+        <Markdown text={data.text} onpage={cite} />
+      {:else}
+        <p>空白文档</p>
+      {/if}
+    </article>
+  {/if}
   <div class="note-tools lens" use:glint role="toolbar" aria-label="编辑工具">
     <button aria-label="目录与笔记" title="目录与笔记" aria-pressed={outline} onclick={toggleOutline}>
       <Icon name="sidebar" />
     </button>
-    <button onclick={() => source(!data.source)}>{data.source ? '即时预览' : '源码'}</button>
-    <button onclick={find}>查找替换</button>
-    <input
-      hidden
-      type="file"
-      accept="image/png,image/jpeg,image/webp,image/gif"
-      aria-label="插入笔记图片"
-      bind:this={imagePicker}
-      onchange={() => {
-        const file = imagePicker.files?.[0];
-        if (file) void addImage(file);
-        imagePicker.value = '';
-      }}
-    />
-    <button aria-label="图片" title="插入图片" onclick={() => imagePicker.click()}>
-      <Icon name="photo" />
-    </button>
-    <button title="撤销" onclick={() => undo(view)}><Icon name="undo" /></button><button
-      title="重做"
-      onclick={() => redo(view)}
-    >
-      <Icon name="redo" />
-    </button>
-    {#if location !== undefined}<button
-        onclick={() => {
-          go(Math.min(location!, data.text.length));
-          location = undefined;
+    <button onclick={() => setPreview(!preview)}>{preview ? '编辑' : '预览'}</button>
+    {#if !preview}
+      <button onclick={() => source(!data.source)}>{data.source ? '即时预览' : '源码'}</button>
+      <button onclick={find}>查找替换</button>
+      <input
+        hidden
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        aria-label="插入笔记图片"
+        bind:this={imagePicker}
+        onchange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          if (file) void addImage(file);
+          event.currentTarget.value = '';
         }}
+      />
+      <button aria-label="图片" title="插入图片" onclick={() => imagePicker?.click()}>
+        <Icon name="photo" />
+      </button>
+      <button title="撤销" onclick={() => undo(view)}><Icon name="undo" /></button><button
+        title="重做"
+        onclick={() => redo(view)}
       >
-        返回位置
-      </button>{/if}
-    <button onclick={() => save(false)} disabled={note.saving}>{note.saving ? '保存中…' : '保存'}</button>
-    <button onclick={() => save(true)} disabled={note.saving}>另存为…</button>
+        <Icon name="redo" />
+      </button>
+      {#if location !== undefined}<button
+          onclick={() => {
+            go(Math.min(location!, data.text.length));
+            location = undefined;
+          }}
+        >
+          返回位置
+        </button>{/if}
+      <button onclick={() => save(false)} disabled={note.saving}>{note.saving ? '保存中…' : '保存'}</button>
+      <button onclick={() => save(true)} disabled={note.saving}>另存为…</button>
+    {/if}
   </div>
   {#if note.error}<div class="note-error" role="alert">
       {note.error}<button onclick={() => save(true)}>另存为…</button>
@@ -351,6 +400,45 @@
     flex: 1;
     min-width: 0;
     height: 100%;
+  }
+  .note-preview {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    outline: none;
+    font-size: 16px;
+    container-type: inline-size;
+    background: var(--surface);
+    scroll-padding-top: 24px;
+  }
+  .note-preview :global(.safe-markdown) {
+    max-width: 790px;
+    margin: auto;
+    padding: clamp(24px, 5cqw, 54px) clamp(18px, 6cqw, 68px) 22vh;
+    line-height: 1.85;
+  }
+  .note-preview :global(:is(h1, h2, h3, h4, h5, h6)) {
+    line-height: 1.35;
+    letter-spacing: -0.015em;
+    margin: 1.4em 0 0.5em;
+  }
+  .note-preview :global(.safe-markdown > div:first-child > :first-child) {
+    margin-top: 0;
+  }
+  .note-preview :global(:is(.message-table table, code)) {
+    font-size: 0.9em;
+  }
+  .note-preview :global(:is(blockquote, li)) {
+    white-space: normal;
+  }
+  .note-preview :global(th) {
+    background: var(--well);
+  }
+  .note-preview > p {
+    margin: 20vh auto;
+    text-align: center;
+    color: var(--muted);
   }
   .editor-host :global(.cm-editor) {
     height: 100%;

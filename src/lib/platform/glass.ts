@@ -14,6 +14,7 @@ const symbols: Record<string, string> = {
   zoomOut: 'minus.magnifyingglass',
   rotate: 'rotate.right',
   note: 'note.text',
+  eye: 'eye',
   info: 'info.circle',
   search: 'magnifyingglass',
   chat: 'bubble.left',
@@ -31,7 +32,7 @@ const symbols: Record<string, string> = {
 const controls =
   '.workspace-actions,.toolbar,.note-tools,.library-main-actions,.sidebar-tabs,.chat-mode,.quote-to-chat';
 const blockers =
-  'dialog[open],.dialog-shade,.loading-card,.region-capture,.drop-indicator,.translation,.split-menu:popover-open';
+  'dialog[open],.dialog-shade,.loading-card,.region-capture,.drop-indicator,.translation,.pane-picker,.split-menu:popover-open';
 const itemSelector =
   ':scope > button,:scope > .tool-gap,:scope > .toolbar-divider,:scope > .page-control,:scope > .zoom-control > button,:scope > .library-import-wrap > button';
 

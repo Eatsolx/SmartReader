@@ -20,6 +20,7 @@
   import PdfViewport from './components/PdfViewport.svelte';
   import TileDivider from './components/TileDivider.svelte';
   import SplitMenu from './components/SplitMenu.svelte';
+  import PanePicker from './components/PanePicker.svelte';
   import Icon from './components/Icon.svelte';
   import Thumbnail from './components/Thumbnail.svelte';
   import ZoomControl from './components/ZoomControl.svelte';
@@ -85,6 +86,7 @@
     surfaceHeight = $state(innerHeight);
   const arranged = $derived(arrange(tree, surfaceWidth, surfaceHeight));
   const tiled = $derived(panes.size > 1);
+  let picking = $state(false);
   const active = $derived(panes.get(activeId)!);
   const activeTab = $derived(active.key);
   const viewer = $derived(active.viewer);
@@ -95,6 +97,7 @@
   const zoom = $derived(view?.zoom ?? 'width');
   const title = $derived(tabs.find((t) => t.key === activeTab)?.name ?? '');
   const editor = $derived(active.editor);
+  const previewing = $derived(editor?.isPreview() ?? false);
   const notebook = new Notebook();
   const note = $derived(notebook.notes.get(activeTab));
   let NoteEditor = $state.raw<typeof Editor>();
@@ -126,7 +129,7 @@
   const pdf = $derived(resource?.pdf ?? null);
   const source = $derived(resource?.source);
   const outline = $derived(resource?.outline ?? []);
-  const previewBar = $derived((!!pdf || tiled) && !libraryOpen && !focusMode);
+  const previewBar = $derived((!!pdf || tiled || previewing) && !libraryOpen && !focusMode);
   $effect(() => {
     if (native && mac)
       void invoke('show_library_chrome', { visible: libraryOpen || previewBar }).catch(console.error);
@@ -185,6 +188,7 @@
   function dismissPopover(event: PointerEvent) {
     const el = event.target instanceof Element ? event.target : null;
     if (!el) return;
+    if (!el.closest('.pane-picker,.pane-title')) picking = false;
     if (!el.closest('.toolbar-zone')) {
       more = false;
       zoomOpen = false;
@@ -250,6 +254,7 @@
   function focusPane(id: number, keyboard = false) {
     if (!panes.has(id) || loading || preparing) return;
     if (id !== activeId) {
+      picking = false;
       navigationRequest++;
       void workspace?.prepareSwitch().catch((reason) => (error = errorMessage(reason)));
       stashCurrent();
@@ -263,11 +268,14 @@
       sidebarTab = tab?.sidebarTab ?? 'thumbnails';
     }
     if (keyboard)
-      void tick().then(() =>
-        document
-          .querySelector<HTMLElement>('.reading-pane.active :is(.reader-scroll, .cm-content)')
-          ?.focus({ preventScroll: true }),
-      );
+      void tick().then(() => {
+        if (activeId !== id) return;
+        if (editor) editor.focusContent();
+        else
+          document
+            .querySelector<HTMLElement>('.reading-pane.active .reader-scroll')
+            ?.focus({ preventScroll: true });
+      });
   }
   function canSplit(direction: Direction) {
     const tile = arranged.tiles.find((t) => t.id === activeId);
@@ -278,17 +286,38 @@
       (direction === 'left' || direction === 'right' ? tile.width >= 389 : tile.height >= 285)
     );
   }
-  function split(direction: Direction) {
+  function split(direction: Direction, mode: 'duplicate' | 'choose' | 'preview' = 'duplicate') {
     if (!canSplit(direction) || (!note && !pdf)) return;
     const pane = new Pane(nextId++);
     pane.key = activeTab;
-    if (viewer) pane.positions.set(activeTab, viewer.position());
+    if (viewer) {
+      pane.positions.set(activeTab, viewer.position());
+      void viewer.action('fit-width');
+    }
     panes.set(pane.id, pane);
     tree = divide(tree, activeId, pane.id, direction);
-    focusPane(pane.id, true);
+    if (mode === 'preview') {
+      // Keep the insertion point in the original editor while the sibling renders.
+      void tick().then(() => {
+        pane.editor?.setPreview(true, false);
+        editor?.focusContent();
+      });
+    } else {
+      focusPane(pane.id, mode === 'duplicate');
+      picking = mode === 'choose';
+    }
+  }
+  function selectTab(key: string) {
+    // Tabs navigate to visible documents. Only the picker explicitly duplicates one.
+    const visible = [...panes.values()].find((p) => p.key === key);
+    if (visible) {
+      libraryOpen = false;
+      focusPane(activeTab === key ? activeId : visible.id, true);
+    } else void activateTab(key);
   }
   function closePane(id: number) {
     if (!tiled || loading || preparing) return;
+    picking = false;
     if (id === activeId) {
       const tiles = arranged.tiles;
       const index = tiles.findIndex((t) => t.id === id);
@@ -299,11 +328,13 @@
     void trimResources();
   }
   function singlePane() {
+    picking = false;
     tree = activeId;
     for (const id of panes.keys()) if (id !== activeId) panes.delete(id);
     void trimResources();
   }
   async function showLibrary() {
+    picking = false;
     navigationRequest++;
     stashCurrent();
     void note?.flush();
@@ -312,6 +343,7 @@
   }
 
   async function showNote(target: Note) {
+    picking = false;
     const request = ++navigationRequest;
     if (!tabs.some((t) => t.key === target.key) && tabs.length >= 40) throw Error('最多保留 40 个标签。');
     NoteEditor ??= (await import('./components/NoteEditor.svelte')).default;
@@ -396,6 +428,7 @@
   }
 
   async function activateTab(key: string) {
+    picking = false;
     const request = ++navigationRequest;
     if (key === 'library') {
       await showLibrary();
@@ -511,6 +544,7 @@
   }
 
   async function openDocument(next: DocumentSource) {
+    picking = false;
     navigationRequest++;
     if (/\.(md|markdown)$/i.test(next.name)) {
       try {
@@ -642,6 +676,7 @@
   }
 
   async function chooseFile() {
+    picking = false;
     if (choosing) return;
     navigationRequest++;
     more = false;
@@ -838,6 +873,11 @@
       document.querySelector('dialog[open],.message-actions:popover-open,.split-menu:popover-open')
     )
       return;
+    if (picking && event.key === 'Escape') {
+      picking = false;
+      focusPane(activeId, true);
+      return;
+    }
     // Safari's default Tab behaviour skips buttons. Keep chrome traversal
     // predictable, then let Tab leave normally at either edge.
     if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && event.target instanceof HTMLElement) {
@@ -857,6 +897,11 @@
       }
     }
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !document.querySelector('dialog[open]')) {
+      if (event.code === 'KeyP' && event.shiftKey && note && !libraryOpen) {
+        event.preventDefault();
+        editor?.setPreview(!previewing);
+        return;
+      }
       if (event.code === 'KeyN') {
         event.preventDefault();
         void createNote();
@@ -881,7 +926,7 @@
     if ((event.metaKey || event.ctrlKey) && event.key === 'Tab' && tabs.length) {
       event.preventDefault();
       const index = tabs.findIndex((t) => t.key === activeTab);
-      void activateTab(tabs[(index + (event.shiftKey ? tabs.length - 1 : 1)) % tabs.length].key);
+      selectTab(tabs[(index + (event.shiftKey ? tabs.length - 1 : 1)) % tabs.length].key);
       return;
     }
     if (libraryOpen) {
@@ -1125,12 +1170,24 @@
       </div>
     {/if}
     <div class="window-location" data-tauri-drag-region>
-      <span data-tauri-drag-region title={libraryOpen ? undefined : title}>
-        {libraryOpen ? '文档库' : title}
-      </span>
+      {#if tiled && !libraryOpen}
+        <button
+          class="pane-title"
+          aria-label="切换当前分屏文档"
+          aria-expanded={picking}
+          title={`切换当前分屏文档 · ${title}`}
+          onclick={() => (picking = !picking)}
+        >
+          <span>{title}</span><Icon name="down" />
+        </button>
+      {:else}
+        <span data-tauri-drag-region title={libraryOpen ? undefined : title}>
+          {libraryOpen ? '文档库' : title}
+        </span>
+      {/if}
       {#if previewBar && pdf}
         <small data-tauri-drag-region>第 {currentPage} 页，共 {pdf.numPages} 页</small>
-        {#if tabs.length === 1}
+        {#if tabs.length === 1 && !tiled}
           <button
             class="close-single"
             aria-label={`关闭标签 ${tabs[0].name}`}
@@ -1211,6 +1268,16 @@
     </div>
     {#if (pdf || note) && !libraryOpen}
       <div class="workspace-actions lens" use:glint>
+        {#if note}
+          <button
+            aria-label={previewing ? '返回编辑' : '预览 Markdown'}
+            title={`${previewing ? '返回编辑' : '预览 Markdown'} · ${shortcut('P', true)}`}
+            aria-pressed={previewing}
+            onclick={() => editor?.setPreview(!previewing)}
+          >
+            <Icon name={previewing ? 'note' : 'eye'} />
+          </button>
+        {/if}
         <button aria-label="查找正文" title="查找 · {shortcut('F')}" onclick={() => action('search')}>
           <Icon name="search" />
         </button>
@@ -1222,7 +1289,15 @@
         >
           <Icon name="chat" />
         </button>
-        <SplitMenu {tiled} {split} {canSplit} single={singlePane} close={() => closePane(activeId)} />
+        <SplitMenu
+          {tiled}
+          split={(dir) => split(dir, 'choose')}
+          {canSplit}
+          choose={() => (picking = true)}
+          preview={note && !previewing ? () => split('right', 'preview') : undefined}
+          single={singlePane}
+          close={() => closePane(activeId)}
+        />
         <button aria-label="专注阅读" title="专注阅读" onclick={() => action('focus')}>
           <Icon name="focus" />
         </button>
@@ -1246,7 +1321,7 @@
           <button
             title={tab.name}
             aria-current={!libraryOpen && activeTab === tab.key ? 'page' : undefined}
-            onclick={() => activateTab(tab.key)}
+            onclick={() => selectTab(tab.key)}
           >
             {tab.name.replace(/\.pdf$/i, '')}
           </button><button
@@ -1335,38 +1410,6 @@
           onpointerdowncapture={() => focusPane(pane.id)}
           onfocusin={() => focusPane(pane.id)}
         >
-          {#if tiled}
-            <div class="pane-heading">
-              <select
-                aria-label="分屏文档"
-                value={pane.key}
-                onchange={(e) => {
-                  focusPane(pane.id);
-                  void activateTab(e.currentTarget.value);
-                }}
-              >
-                {#each tabs as tab (tab.key)}
-                  <option value={tab.key}>{tab.name}</option>
-                {/each}
-              </select>
-              {#if file}
-                <input
-                  type="number"
-                  aria-label="分屏页码"
-                  min="1"
-                  max={file.pdf.numPages}
-                  value={pane.viewer?.info().currentPage ?? 1}
-                  onchange={(e) => pane.viewer?.goTo(e.currentTarget.valueAsNumber)}
-                  onkeydown={(e) => {
-                    if (e.key === 'Enter') e.currentTarget.blur();
-                  }}
-                />
-              {/if}
-              <button title="关闭分屏" aria-label="关闭分屏" onclick={() => closePane(pane.id)}>
-                <Icon name="close" />
-              </button>
-            </div>
-          {/if}
           <div class="pane-body">
             {#if file}
               {#key pane.key}
@@ -1375,6 +1418,7 @@
                   pdf={file.pdf}
                   initialSizes={file.sizes}
                   initial={pane.positions.get(pane.key)}
+                  {tiled}
                   {theme}
                   {chromeHeight}
                   highlightQuery={selected && searchOpen ? query : ''}
@@ -1404,6 +1448,21 @@
               {/key}
             {/if}
           </div>
+          {#if tiled && selected && picking && !libraryOpen}
+            <PanePicker
+              {tabs}
+              current={pane.key}
+              {chooseFile}
+              library={showLibrary}
+              create={() => createNote()}
+              close={() => closePane(pane.id)}
+              select={(key) => {
+                picking = false;
+                if (key === pane.key) focusPane(pane.id, true);
+                else void activateTab(key);
+              }}
+            />
+          {/if}
         </div>
       {/each}
       {#each arranged.dividers as divider}

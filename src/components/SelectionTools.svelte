@@ -51,12 +51,12 @@
         documentId,
         anchor: { area: area(box, host), rotation },
       };
-    } else if (s.anchorNode?.parentElement?.closest('.cm-content')) item = selection();
+    } else if (s.anchorNode?.parentElement?.closest('.cm-content,.note-preview')) item = selection();
     if (item)
       quote = {
         item,
         box,
-        x: Math.max(8, Math.min(innerWidth - (hasPdf ? 234 : 368), box.right)),
+        x: Math.max(8, Math.min(innerWidth - (item.anchor?.from === undefined ? 234 : 368), box.right)),
         y: Math.min(innerHeight - 45, box.bottom + 7),
       };
   }
@@ -170,7 +170,11 @@
 
 <svelte:window
   onpointerup={(e) => {
-    if (!translating && e.target instanceof Element && e.target.closest('.pdf-page,.cm-content'))
+    if (
+      !translating &&
+      e.target instanceof Element &&
+      e.target.closest('.pdf-page,.cm-content,.note-preview')
+    )
       setTimeout(capture, 0);
   }}
   onpointerdown={(e) => {
@@ -195,7 +199,7 @@
     >
       翻译
     </button>
-    {#if !hasPdf}
+    {#if quote.item.anchor?.from !== undefined}
       <button onclick={() => attach('请润色选中文字，只返回替换后的 Markdown。')}>润色</button>
       <button onclick={() => attach('请改写选中文字，只返回替换后的 Markdown。')}>改写</button>
       <button onclick={() => attach('请续写选中文字，保留原文并在其后补充内容，只返回完整 Markdown。')}>

@@ -29,7 +29,7 @@ R"JS(
         content().focus();
         document.execCommand('insertText',false,'补充段落。');
         await wait(()=>content().textContent.includes('补充段落。'),'native editing');
-        document.querySelector('.note-tools button:nth-child(2)').click();
+        [...document.querySelectorAll('.note-tools button')].find(b=>b.textContent==='源码').click();
         await wait(()=>document.querySelector('.note-tools').textContent.includes('即时预览'),'source mode');
         const rows=async()=>window.__TAURI_INTERNALS__.invoke('ai_list',{kind:'notes'});
         const end=Date.now()+7000;
@@ -39,8 +39,12 @@ R"JS(
         }
       }else{
         await wait(()=>content().textContent.includes('补充段落。')&&document.querySelector('.note-tools').textContent.includes('即时预览'),'restored Markdown state');
-        document.querySelector('.note-tools button:nth-child(2)').click();
+        [...document.querySelectorAll('.note-tools button')].find(b=>b.textContent==='即时预览').click();
         await wait(()=>document.querySelector('.live-block .katex'),'native formula preview');
+        document.querySelector('button[aria-label="预览 Markdown"]').click();
+        await wait(()=>document.querySelector('.note-preview .katex')&&!content().offsetHeight,'native read-only preview');
+        document.querySelector('button[aria-label="返回编辑"]').click();
+        await wait(()=>content().offsetHeight&&content().textContent.includes('补充段落。'),'native return to editor');
       }
       window.desktopSmokeFinish(!errors.length,window.noteSmoke);
       return;
@@ -280,19 +284,25 @@ R"JS(
         document.querySelector('button[aria-label="分屏"]').click();
         const menu = document.querySelector('.split-menu:popover-open');
         [...menu.querySelectorAll('button')].find(b=>b.textContent.includes(label)).click();
+        if (label.startsWith('向')) {
+          await wait(()=>document.querySelector('.pane-picker'),'choose document in new pane');
+          document.querySelector('.pane-picker button').click();
+        }
         await wait(()=>document.querySelector('.reading-pane.active canvas.ready'),label);
       };
       await split('向左分屏');
       await wait(()=>document.querySelectorAll('.reading-pane').length===2,'two native PDF views');
       await split('向下分屏');
       await wait(()=>document.querySelectorAll('.reading-pane').length===3,'three native PDF views');
-      const fields = [...document.querySelectorAll('input[aria-label="分屏页码"]')];
-      const original = fields[2].value;
+      const field = document.querySelector('input[aria-label="页码"]');
+      const original = field.value;
+      const sibling = document.querySelectorAll('.reader-scroll')[2];
+      const before = sibling.scrollTop;
       const target = original==='3'?'4':'3';
-      fields[1].value=target;
-      fields[1].dispatchEvent(new Event('change',{bubbles:true}));
+      field.value=target;
+      field.dispatchEvent(new Event('change',{bubbles:true}));
       await wait(()=>document.querySelector(`.reading-pane.active [data-page="${target}"] canvas.ready`),'independent native page');
-      if(fields[2].value!==original) throw Error('Another pane changed pages');
+      if(Math.abs(sibling.scrollTop-before)>1) throw Error('Another pane changed pages');
       await split('仅保留当前分屏');
       await wait(()=>document.querySelectorAll('.reading-pane').length===1,'restore single pane');
       post({stage:'native-split-pass',original,target});

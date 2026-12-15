@@ -18,7 +18,10 @@
   class:dragging={drag !== undefined}
   role="separator"
   aria-label={horizontal ? '调整左右分屏' : '调整上下分屏'}
+  title="拖动调整大小，双击平分"
   aria-orientation={horizontal ? 'vertical' : 'horizontal'}
+  aria-valuemin={Math.round((100 * divider.min) / divider.size)}
+  aria-valuemax={Math.round((100 * divider.max) / divider.size)}
   aria-valuenow={Math.round((100 * value) / divider.size)}
   tabindex="0"
   style:left={`${divider.x}px`}
@@ -26,6 +29,7 @@
   style:width={`${divider.width}px`}
   style:height={`${divider.height}px`}
   onpointerdown={(e) => {
+    if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     drag = point(e) - value;
@@ -50,14 +54,37 @@
     z-index: 3;
     cursor: row-resize;
     touch-action: none;
-    background: linear-gradient(transparent 2px, var(--mac-hairline) 2px 3px, transparent 3px);
+    display: grid;
+    place-items: center;
+    user-select: none;
+    background: var(--well);
+    --grip: color-mix(in srgb, var(--muted) 55%, transparent);
+  }
+  /* The transparent grab area straddles the seam, leaving the paper edge intact. */
+  .tile-divider::before {
+    content: '';
+    position: absolute;
+    inset: -5px 0;
+  }
+  .tile-divider::after {
+    content: '';
+    height: 3px;
+    width: 32px;
+    border-radius: 3px;
+    background: var(--grip);
   }
   .horizontal {
     cursor: col-resize;
-    background: linear-gradient(90deg, transparent 2px, var(--mac-hairline) 2px 3px, transparent 3px);
+  }
+  .horizontal::before {
+    inset: 0 -5px;
+  }
+  .horizontal::after {
+    height: 32px;
+    width: 3px;
   }
   .tile-divider:is(:hover, :focus-visible, .dragging) {
-    background: color-mix(in srgb, var(--mac-accent) 60%, transparent);
-    border-radius: 4px;
+    --grip: var(--mac-accent);
+    background: color-mix(in srgb, var(--mac-accent) 24%, transparent);
   }
 </style>

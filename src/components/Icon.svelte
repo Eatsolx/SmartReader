@@ -1,6 +1,7 @@
 <script lang="ts">
   export let name: keyof typeof paths;
   const paths = {
+    eye: 'M1.5 10Q10-3 18.5 10Q10 23 1.5 10ZM13 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
     split: 'M4 3h12q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V5q0-2 2-2ZM10 3v14M2 10h8',
     zoomIn: 'M14.5 8.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM13 13l4.5 4.5M5.7 8.5h5.6M8.5 5.7v5.6',
     zoomOut: 'M14.5 8.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0ZM13 13l4.5 4.5M5.7 8.5h5.6',

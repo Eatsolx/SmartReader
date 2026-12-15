@@ -18,6 +18,31 @@ async function openNote(page: Page, text: string) {
   await page.evaluate(() => document.fonts.ready);
 }
 
+test('renders a read-only preview, then updates it alongside an editable source pane', async ({ page }) => {
+  await openNote(page, '# 标题\n\n- [ ] 任务\n\n$x^2$\n\n| 列 |\n|---|\n| 内容 |\n\n末段');
+  const editor = page.locator('.cm-content').first();
+  await editor.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
+  await page.keyboard.press('ControlOrMeta+Shift+P');
+  const preview = page.getByRole('article', { name: 'Markdown 预览' });
+  await expect(editor).toBeHidden();
+  await expect(preview.getByRole('heading')).toHaveText('标题');
+  await expect(preview.locator('.katex')).toBeVisible();
+  await expect(preview.locator('td')).toHaveText('内容');
+  await expect(preview.getByRole('checkbox')).toBeDisabled();
+  await page.getByLabel('返回编辑', { exact: true }).click();
+  await expect(editor).toBeFocused();
+  await page.mouse.move(300, 3);
+  await page.getByLabel('分屏', { exact: true }).click();
+  await page.getByRole('button', { name: '在右侧预览' }).click();
+  await expect(preview).toBeVisible();
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText(' **新增**');
+  await expect(preview.locator('strong')).toHaveText('新增');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(preview).not.toContainText('新增');
+  await expect(preview).toContainText('末段');
+});
+
 // Click on the leading quarter of a real glyph, independently of the
 // renderer's source maps. Verify the edit in the saved Markdown file.
 async function glyph(page: Page, word: string) {
