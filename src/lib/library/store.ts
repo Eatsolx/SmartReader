@@ -11,7 +11,10 @@ export async function snapshot(scan = true): Promise<LibrarySnapshot> {
   if (!native) return { root: null, items: [], collections: [], warnings: [] };
   return invoke('library_snapshot', { scan });
 }
-export const choose = () => invoke<boolean>('library_choose');
+export const recent = () => invoke<string[]>('library_recent');
+export const forget = (path: string) => invoke<void>('library_forget', { path });
+export const choose = (recent: string | null = null) =>
+  invoke<LibrarySnapshot | null>('library_choose', { recent });
 export const save = (id: string, revision: string, value: LibraryMetadata) =>
   invoke<void>('library_update', { id, revision, value });
 export const history = (id: string) => invoke<Version<LibraryMetadata>[]>('library_history', { id });

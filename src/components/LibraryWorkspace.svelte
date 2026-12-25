@@ -1,7 +1,9 @@
 <script lang="ts">
   import { glint } from '../lib/glint';
   import { onMount, tick } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import Icon from './Icon.svelte';
+  import LibrarySwitcher from './LibrarySwitcher.svelte';
   import * as library from '../lib/library/store';
   import type { LibraryItem, LibraryMetadata, LibrarySnapshot, Version } from '../lib/library/types';
   import type { DocumentSource, Preparation } from '../lib/platform/files';
@@ -15,7 +17,7 @@
     allowNetworkMetadata,
   } from '../lib/library/metadata';
   import type { MetadataCandidate } from '../lib/library/metadata';
-  import { folderRows } from '../lib/library/folders';
+  import { directoryTree, folderRows, type Directory } from '../lib/library/folders';
   import {
     metadataJobKey,
     readMetadataJobs,
@@ -52,6 +54,27 @@
   let syncPaused = $state(false);
   let generation = 0;
   let mode = $state('all');
+  const expanded = new SvelteSet<string>();
+  const displayKey = $derived('smartreader-next.library-display.v1:' + JSON.stringify([data.root, mode]));
+  let showTitles = $derived.by(() => {
+    try {
+      return localStorage.getItem(displayKey) === 'metadata';
+    } catch {
+      return false;
+    }
+  });
+  function setDisplay(metadata: boolean) {
+    showTitles = metadata;
+    try {
+      if (metadata) localStorage.setItem(displayKey, 'metadata');
+      else localStorage.removeItem(displayKey);
+    } catch {
+      error = '无法保存显示方式，当前选择仅临时生效。';
+    }
+  }
+  function displayName({ title, path }: LibraryMetadata) {
+    return showTitles ? title : path.slice(path.lastIndexOf('/') + 1);
+  }
   let query = $state('');
   let tag = $state('');
   let sort = $state('updated');
@@ -108,19 +131,17 @@
   const dirty = $derived(Boolean(row && editable && JSON.stringify(editable) !== JSON.stringify(row.value)));
   const collections = $derived(data.collections.filter((c) => !c.value.removed));
   const folders = $derived(folderRows(collections));
+  const collection = $derived(collections.find((c) => c.id === mode));
+  const directories = $derived(directoryTree(data.items));
+  const directory = $derived(directories.byPath.get(mode));
   const allTags = $derived(
     [...new Set(data.items.filter((i) => !i.value.trashed).flatMap((i) => i.value.tags))].sort(),
   );
   const label = $derived(
-    mode === 'all'
-      ? '全部文档'
-      : mode === 'favorites'
-        ? '已加星标'
-        : mode === 'trash'
-          ? '回收站'
-          : mode === 'missing'
-            ? '原件缺失'
-            : (collections.find((c) => c.id === mode)?.value.name ?? '全部文档'),
+    directory?.path.slice(0, -1) ??
+      collection?.value.name ??
+      sections.find(([key]) => key === mode)?.[1] ??
+      '全部文档',
   );
   const filtered = $derived(
     data.items
@@ -130,7 +151,8 @@
           (mode === 'trash' ? v.trashed : !v.trashed) &&
           (mode !== 'favorites' || v.favorite) &&
           (mode !== 'missing' || r.missing) &&
-          (['all', 'favorites', 'trash', 'missing'].includes(mode) || v.collections.includes(mode)) &&
+          (!directory || (!r.missing && v.path.startsWith(directory.path))) &&
+          (!collection || v.collections.includes(collection.id)) &&
           (!tag || v.tags.includes(tag)) &&
           (!query.trim() ||
             [v.title, v.authors, v.year, v.doi, v.path, v.notes, ...v.tags]
@@ -141,7 +163,7 @@
       })
       .sort((a, b) =>
         sort === 'title'
-          ? a.value.title.localeCompare(b.value.title)
+          ? displayName(a.value).localeCompare(displayName(b.value))
           : sort === 'year'
             ? b.value.year.localeCompare(a.value.year)
             : b.updated - a.updated,
@@ -245,6 +267,7 @@
   function applySnapshot(next: LibrarySnapshot, reset = false) {
     const preserve = dirty || saving;
     data = next;
+    if (mode.endsWith('/') && !directory) mode = 'all';
     checked = checked.filter((id) => next.items.some((r) => r.id === id));
     if (selected && (!preserve || reset)) setSelection(selected);
   }
@@ -280,12 +303,12 @@
       Math.min(1500 * (attempt + 1), 6000),
     );
   }
-  async function refresh(scan = true, reset = false) {
+  async function refresh(scan = true, reset = false, chosen?: LibrarySnapshot) {
     const token = ++generation;
     clearTimeout(syncTimer);
     // A save or metadata job can replace the pending sync timer. If the
     // index just became complete, include discovery in this refresh too.
-    let next = await library.snapshot(scan);
+    let next = chosen ?? (await library.snapshot(scan));
     if (disposed || token !== generation) return;
     const synced = !scan && data.pending && !next.pending;
     if (synced) next = await library.snapshot(true);
@@ -298,26 +321,24 @@
     if (scan || synced) scheduleMetadata();
     if (!syncPaused) watchSync(token);
   }
-  function chooseLibrary() {
+  function chooseLibrary(recent?: string) {
     navigate(
       () =>
-        void run('正在选择文件夹…', async () => {
-          if (!(await library.choose())) return;
+        void run(recent ? '正在切换文档库…' : '正在选择文件夹…', async () => {
+          const next = await library.choose(recent);
+          if (!next) return;
           metadataCancelled = true;
           setSelection('');
           checked = [];
+          selectionAnchor = '';
+          limit = 150;
           mode = 'all';
+          expanded.clear();
           query = '';
           tag = '';
           candidates = {};
           addingCollection = false;
-          data = { root: null, items: [], collections: [], warnings: [] };
-          loading = true;
-          try {
-            await refresh();
-          } finally {
-            loading = false;
-          }
+          await refresh(true, true, next);
         }),
     );
   }
@@ -597,6 +618,7 @@
   function keyboard(event: KeyboardEvent) {
     if (!active) return;
     if (event.key !== 'Escape') return;
+    if (document.querySelector('.library-switcher:popover-open')) return;
     if (metadataConsent) {
       metadataConsent = false;
       return;
@@ -634,6 +656,14 @@
 </script>
 
 <svelte:window onkeydown={keyboard} onpointerdown={dismiss} />
+{#snippet switcher()}
+  <LibrarySwitcher
+    root={data.root}
+    disabled={Boolean(busy)}
+    choose={chooseLibrary}
+    onerror={(reason) => (error = String(reason))}
+  />
+{/snippet}
 <div class="library-shade">
   <section class="library-workspace" aria-label="文档库">
     <div
@@ -662,14 +692,49 @@
               </button>
             {/each}
           </div>
+          {#if directories.roots.length}
+            <details class="library-directories" open>
+              <summary class="library-nav-caption">本地目录</summary>
+              {#snippet branches(nodes: Directory[], depth: number)}
+                {#each nodes as node (node.path)}
+                  {@const open = expanded.has(node.path)}
+                  <div class="directory-row" style:--folder-depth={depth}>
+                    {#if node.children.length}
+                      <button
+                        class="directory-toggle"
+                        aria-label={`${open ? '折叠' : '展开'} ${node.name}`}
+                        aria-expanded={open}
+                        onclick={() => (open ? expanded.delete(node.path) : expanded.add(node.path))}
+                      >
+                        <Icon name="down" />
+                      </button>
+                    {/if}
+                    <button
+                      class="directory-name"
+                      class:current={mode === node.path}
+                      aria-current={mode === node.path ? 'page' : undefined}
+                      title={node.path.slice(0, -1)}
+                      onclick={() => filter(node.path)}
+                    >
+                      <Icon name={open ? 'open' : 'folder'} /><span>{node.name}</span><small>
+                        {node.count}
+                      </small>
+                    </button>
+                  </div>
+                  {#if open}{@render branches(node.children, depth + 1)}{/if}
+                {/each}
+              {/snippet}
+              {@render branches(directories.roots, 0)}
+            </details>
+          {/if}
           <div class="library-nav-caption">
-            <span>文件夹</span><button
+            <span>我的文件夹</span><button
               aria-label="新建文件夹"
               title="新建文件夹"
               disabled={Boolean(data.pending || busy)}
               onclick={() => {
                 addingCollection = !addingCollection;
-                folderParent = collections.some((c) => c.id === mode) ? mode : '';
+                folderParent = collection?.id ?? '';
               }}
             >
               <Icon name="plus" />
@@ -760,16 +825,15 @@
               }}
             >
               <Icon name="folder" /><span>{data.root.split(/[\\/]/).at(-1) || data.root}</span>
-            </button><button disabled={Boolean(busy) || !library.supported} onclick={chooseLibrary}>
-              选择／切换文档库…
             </button>
+            {@render switcher()}
           </footer>
         </nav>
       {/if}
       <section class="library-content" aria-label="文档列表">
         {#if data.root}
           <div class="library-list-heading">
-            <h1>{label}{tag ? ` · ${tag}` : ''}</h1>
+            <h1 title={label}>{label}{tag ? ` · ${tag}` : ''}</h1>
             <div class="library-search-row">
               <label>
                 <Icon name="search" /><input
@@ -782,12 +846,19 @@
                   }}
                 />
               </label>
+              <select
+                aria-label="文档显示方式"
+                title="文档显示方式（按文件夹保存）"
+                value={showTitles ? 'metadata' : 'filename'}
+                onchange={(event) => setDisplay(event.currentTarget.value === 'metadata')}
+              >
+                <option value="filename">文件名</option>
+                <option value="metadata">标题与作者</option>
+              </select>
               <select aria-label="文档排序" bind:value={sort}>
-                <option value="updated">最近修改</option><option value="title">标题 A–Z</option><option
-                  value="year"
-                >
-                  年份
-                </option>
+                <option value="updated">最近修改</option>
+                <option value="title">{showTitles ? '标题' : '文件名'} A–Z</option>
+                <option value="year">年份</option>
               </select>
               <button
                 class="metadata-batch"
@@ -928,13 +999,9 @@
             <div class="library-welcome">
               <div class="mac-folder" aria-hidden="true"></div>
               <h2>文档库</h2>
-              {#if library.supported}<button class="primary" disabled={Boolean(busy)} onclick={chooseLibrary}>
-                  选择文档库文件夹…
-                </button>{:else}<p>请在桌面客户端中选择文件夹</p>{/if}{#if documentName}<button
-                  onclick={onclose}
-                >
-                  返回文档
-                </button>{/if}
+              {#if library.supported}{@render switcher()}{:else}<p>
+                  请在桌面客户端中选择文件夹
+                </p>{/if}{#if documentName}<button onclick={onclose}> 返回文档 </button>{/if}
             </div>
           {:else if !filtered.length}
             <div class="library-welcome">
@@ -976,11 +1043,14 @@
                         checked = e.currentTarget.checked ? filtered.map((r) => r.id) : [];
                       }}
                     />
-                  </th><th>文档</th><th class="library-year">年份</th><th>状态</th>
+                  </th><th>{showTitles ? '文档' : '文件名'}</th><th class="library-year">年份</th><th>
+                    状态
+                  </th>
                 </tr>
               </thead><tbody>
                 {#each filtered.slice(0, limit) as item (item.id)}
                   {@const marked = checked.includes(item.id)}
+                  {@const name = displayName(item.value)}
                   <tr
                     class:selected={checked.length ? marked : selected === item.id}
                     class:missing={item.missing}
@@ -988,7 +1058,7 @@
                     <td>
                       <input
                         type="checkbox"
-                        aria-label={`选择 ${item.value.title}`}
+                        aria-label={`选择 ${name}`}
                         checked={marked}
                         onchange={(e) => {
                           checked = e.currentTarget.checked
@@ -1000,7 +1070,8 @@
                     <td>
                       <button
                         class="library-document"
-                        aria-label={`查看资料 ${item.value.title}`}
+                        aria-label={`查看资料 ${name}`}
+                        title={item.value.path}
                         onclick={(event) => selectItem(item, event)}
                         oncontextmenu={(event) => {
                           event.preventDefault();
@@ -1017,8 +1088,8 @@
                             });
                         }}
                       >
-                        <strong>{item.value.favorite ? '★ ' : ''}{item.value.title}</strong>
-                        <span>{item.value.authors || item.value.path}</span>
+                        <strong>{item.value.favorite ? '★ ' : ''}{name}</strong>
+                        {#if showTitles}<span>{item.value.authors || item.value.path}</span>{/if}
                       </button>
                     </td>
                     <td class="library-year">{item.value.year || '—'}</td>
@@ -1086,7 +1157,9 @@
           <ul>
             {#each selectedItems.slice(0, 50) as item (item.id)}
               <li>
-                <span>{item.value.title}</span><small>{item.missing ? '原件缺失' : bytes(item.size)}</small>
+                <span>{displayName(item.value)}</span><small>
+                  {item.missing ? '原件缺失' : bytes(item.size)}
+                </small>
               </li>
             {/each}
             {#if selectedItems.length > 50}<li>还有 {selectedItems.length - 50} 份</li>{/if}
@@ -1382,7 +1455,7 @@
           }}
         >
           {target.value.favorite ? '取消星标' : '加星标'}
-        </button>{#if !['all', 'favorites', 'trash', 'missing'].includes(mode)}<button
+        </button>{#if collection}<button
             role="menuitem"
             onclick={() => {
               contextMenu = null;

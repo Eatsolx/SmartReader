@@ -51,7 +51,7 @@ R"JS(
       await pick(config.exportParent);click(document.querySelector('.library-list-footer'),'导出完整文档库…');await idle();
       const notice=document.querySelector('.library-feedback[role=status]')?.textContent||'',packagePath=notice.replace('完整文档库已导出：','');
       if(!packagePath.startsWith(config.exportParent+'/SmartReader-library-'))throw Error('Missing export path: '+notice);
-      await pick(config.vaultB);click(document.querySelector('.library-nav footer'),'选择／切换文档库…');await idle();
+      await pick(config.vaultB);click(document.querySelector('.library-nav footer'),'选择／切换文档库…');await wait(()=>document.querySelector('.library-switcher:popover-open'),'library switcher');click(document.querySelector('.library-switcher'),'选择其他文件夹…');await idle();
       await pick(packagePath);await importMenu();click(document.querySelector('.library-import-menu'),'导入便携文档库…');await idle();await wait(()=>document.querySelectorAll('.library-document').length===1,'package imported');
       document.querySelector('.library-document').click();await wait(()=>aria('文档笔记')?.value.includes('Unicode ✓'),'imported metadata');
        const snapshot=await invoke('library_snapshot',{scan:false});if(snapshot.items.length!==1||snapshot.collections.length!==2||snapshot.items[0].value.tags.join(',')!=='研究,PDF')throw Error('Roundtrip metadata mismatch');const parent=snapshot.collections.find(c=>c.value.name==='研究项目'),child=snapshot.collections.find(c=>c.value.name==='研究资料');if(!parent||child?.value.parent!==parent.id||!snapshot.items[0].value.collections.includes(child.id))throw Error('Nested logical folders did not roundtrip');

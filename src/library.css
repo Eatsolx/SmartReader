@@ -112,9 +112,38 @@
   color: inherit;
   width: 15px;
 }
+.library-directories summary {
+  display: list-item;
+  cursor: pointer;
+  line-height: 22px;
+}
+.directory-row,
 .library-collections > div {
   display: flex;
   padding-left: min(calc(var(--folder-depth) * 12px), 35%);
+}
+.directory-row .directory-toggle {
+  flex: 0 0 20px;
+  padding: 0;
+  justify-content: center;
+}
+.directory-toggle svg {
+  color: var(--muted);
+  stroke-width: 2;
+}
+.directory-toggle[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.directory-row .directory-name {
+  flex: 1;
+  padding-left: 3px;
+  gap: 5px;
+}
+.directory-name:first-child {
+  margin-left: 20px;
+}
+.directory-name svg {
+  flex-shrink: 0;
 }
 .library-collections button:first-child {
   flex: 1;
@@ -164,11 +193,11 @@
   margin-top: auto;
   padding-top: 26px;
 }
-.library-nav footer button {
+.library-nav footer > button {
   width: 100%;
   font-size: 12px;
 }
-.library-nav footer button:last-child {
+.library-nav footer > button:last-of-type {
   color: var(--muted);
   padding-left: 10px;
   font-size: 11px;
@@ -203,7 +232,7 @@
 .library-search-row {
   flex: 1;
   justify-content: flex-end;
-  min-width: 238px;
+  min-width: 328px;
 }
 .library-search-row label {
   gap: 4px;
@@ -365,6 +394,7 @@
   width: 74px;
 }
 .library-table-scroll td {
+  vertical-align: middle;
   padding: 4px 6px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
