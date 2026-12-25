@@ -360,6 +360,50 @@ fn scanner_and_bundle_never_follow_symbolic_links() {
 }
 
 #[test]
+fn recent_libraries_migrate_reorder_and_forget_without_touching_originals() {
+    let s = Sandbox::new();
+    let config = s.0.join("library-root.json");
+    let a = s.vault("论文 A").root;
+    let b = s.vault("论文 B").root;
+    let pdf = s.pdf("论文 A", "test.pdf", b"%PDF-1.7\noriginal");
+    super::write_config(&config, &a).unwrap();
+    let service = Library::new(config.clone());
+    let mut state = service.state.lock().unwrap();
+    assert_eq!(state.recent, [a.clone()]);
+    assert!(state.reopen(&b).is_err());
+    state.attach(&b).unwrap();
+    state.reopen(&a).unwrap();
+    assert_eq!(state.recent, [a.clone(), b.clone()]);
+    state.forget(&a).unwrap();
+    assert_eq!(state.vault().unwrap().root, a);
+    assert_eq!(fs::read(pdf).unwrap(), b"%PDF-1.7\noriginal");
+    let restarted = Library::new(config);
+    let mut state = restarted.state.lock().unwrap();
+    assert_eq!(state.recent, [b.clone()]);
+    assert!(state.reopen(&a).is_err());
+    state.reopen(&b).unwrap();
+}
+
+#[test]
+fn unavailable_recent_library_keeps_current_root_and_unwritable_list_falls_back() {
+    let s = Sandbox::new();
+    let config = s.0.join("library-root.json");
+    let service = Library::new(config.clone());
+    let mut state = service.state.lock().unwrap();
+    state.recent_file = s.0.join("nonexistent/recent-libraries.json");
+    let a = s.vault("a").root;
+    let b = s.vault("b").root;
+    state.attach(&a).unwrap();
+    state.attach(&b).unwrap();
+    assert!(s.0.join("recent-libraries.json").is_file());
+    fs::rename(&a, s.0.join("moved")).unwrap();
+    assert!(state.reopen(&a).is_err());
+    assert_eq!(state.vault().unwrap().root, b);
+    assert_eq!(Library::new(config).state.lock().unwrap().root, Some(b));
+    assert!(!a.exists());
+}
+
+#[test]
 fn library_root_and_ordinary_sidecars_survive_restart_and_whole_folder_move() {
     let s = Sandbox::new();
     let root = s.directory("vault");

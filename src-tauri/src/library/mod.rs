@@ -18,6 +18,8 @@ pub struct Library {
 struct State {
     config: PathBuf,
     root: Option<PathBuf>,
+    recent_file: PathBuf,
+    recent: Vec<PathBuf>,
     load_error: Option<String>,
 }
 impl Library {
@@ -33,31 +35,84 @@ impl Library {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
             Err(e) => (None, Some(format!("无法读取文档库位置：{e}"))),
         };
+        // Keep development and signed app bundles in user data. A Windows install
+        // can keep its list beside the executable unless a fallback already exists.
+        let mut recent_file = config.with_file_name("recent-libraries.json");
+        if cfg!(all(windows, not(debug_assertions), not(test))) && !recent_file.exists() {
+            if let Ok(exe) = std::env::current_exe() {
+                recent_file = exe.with_file_name("recent-libraries.json");
+            }
+        }
+        let recent = fs::read(&recent_file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_else(|| root.iter().cloned().collect());
         Self {
             state: Mutex::new(State {
                 config,
                 root,
+                recent_file,
+                recent,
                 load_error,
             }),
         }
     }
 }
+fn write_config(path: &Path, value: &impl serde::Serialize) -> Result<(), String> {
+    let temporary = path.with_extension(format!("{}.tmp", vault::id()));
+    let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+    fs::write(&temporary, bytes)
+        .and_then(|_| fs::rename(&temporary, path))
+        .map_err(|e| {
+            let _ = fs::remove_file(temporary);
+            e.to_string()
+        })
+}
 impl State {
     fn vault(&self) -> Result<Vault, String> {
         Vault::attach(self.root.as_ref().ok_or("请先选择文档库文件夹。")?)
     }
-    fn attach(&mut self, root: &Path) -> Result<(), String> {
+    fn save_recent(&mut self, paths: Vec<PathBuf>) -> Result<(), String> {
+        let fallback = self.config.with_file_name("recent-libraries.json");
+        if let Err(error) = write_config(&self.recent_file, &paths) {
+            if self.recent_file == fallback {
+                return Err(error);
+            }
+            write_config(&fallback, &paths)?;
+            self.recent_file = fallback;
+        }
+        self.recent = paths;
+        Ok(())
+    }
+    fn forget(&mut self, path: &Path) -> Result<(), String> {
+        let mut paths = self.recent.clone();
+        paths.retain(|p| p != path);
+        self.save_recent(paths)
+    }
+    fn reopen(&mut self, path: &Path) -> Result<Snapshot, String> {
+        if !self.recent.iter().any(|p| p == path) {
+            return Err("该文档库不在最近列表中，请重新选择文件夹。".into());
+        }
+        if !path.join(".smartreader").is_dir() || path.canonicalize().ok().as_deref() != Some(path)
+        {
+            return Err("文档库已移动或暂时无法访问，请检查路径或重新选择文件夹。".into());
+        }
+        self.attach(path)
+    }
+    fn attach(&mut self, root: &Path) -> Result<Snapshot, String> {
         let vault = Vault::attach(root)?;
-        let temporary = self.config.with_extension(format!("{}.tmp", vault::id()));
-        let bytes = serde_json::to_vec(&vault.root.to_string_lossy()).map_err(|e| e.to_string())?;
-        fs::write(&temporary, bytes).map_err(|e| e.to_string())?;
-        if let Err(e) = fs::rename(&temporary, &self.config) {
-            let _ = fs::remove_file(temporary);
-            return Err(e.to_string());
+        // A failed scan must leave the current library usable.
+        let mut snapshot = browse(&vault, true)?;
+        write_config(&self.config, &vault.root)?;
+        let mut paths = self.recent.clone();
+        paths.retain(|p| p != &vault.root);
+        paths.insert(0, vault.root.clone());
+        if let Err(e) = self.save_recent(paths) {
+            snapshot.warnings.push(format!("无法保存最近文档库：{e}"));
         }
         self.root = Some(vault.root);
         self.load_error = None;
-        Ok(())
+        Ok(snapshot)
     }
 }
 async fn work<T: Send + 'static>(
@@ -75,18 +130,19 @@ async fn work<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn library_snapshot(app: tauri::AppHandle, scan: bool) -> Result<Snapshot, String> {
-    let (snapshot, pending) = work(app, move |state| {
+    work(app, move |state| {
         if let Some(error) = &state.load_error {
             return Err(error.clone());
         }
         if state.root.is_none() {
-            return Ok((Snapshot::default(), Vec::new()));
+            return Ok(Snapshot::default());
         }
-        state
-            .vault()?
-            .browse(scan, |_, metadata| vault::cloud_only(metadata))
+        browse(&state.vault()?, scan)
     })
-    .await?;
+    .await
+}
+fn browse(vault: &Vault, scan: bool) -> Result<Snapshot, String> {
+    let (snapshot, pending) = vault.browse(scan, |_, metadata| vault::cloud_only(metadata))?;
     // Explicit scans start downloads. Status checks only observe local files.
     if scan && !pending.is_empty() {
         tauri::async_runtime::spawn_blocking(move || {
@@ -98,15 +154,26 @@ pub async fn library_snapshot(app: tauri::AppHandle, scan: bool) -> Result<Snaps
     Ok(snapshot)
 }
 #[tauri::command]
+pub async fn library_recent(app: tauri::AppHandle) -> Result<Vec<PathBuf>, String> {
+    work(app, |state| Ok(state.recent.clone())).await
+}
+#[tauri::command]
+pub async fn library_forget(app: tauri::AppHandle, path: PathBuf) -> Result<(), String> {
+    work(app, move |state| state.forget(&path)).await
+}
+#[tauri::command]
 pub async fn library_choose(
     app: tauri::AppHandle,
     window: tauri::WebviewWindow,
-) -> Result<bool, String> {
+    recent: Option<PathBuf>,
+) -> Result<Option<Snapshot>, String> {
+    if let Some(path) = recent {
+        return work(app, move |state| state.reopen(&path).map(Some)).await;
+    }
     let Some(path) = crate::platform::pick_folder(&window).await? else {
-        return Ok(false);
+        return Ok(None);
     };
-    work(app, move |state| state.attach(&path)).await?;
-    Ok(true)
+    work(app, move |state| state.attach(&path).map(Some)).await
 }
 #[tauri::command]
 pub async fn library_update(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { folderRows } from '../../src/lib/library/folders';
+import { directoryTree, folderRows } from '../../src/lib/library/folders';
 import { metadataJobKey, needsMetadata } from '../../src/lib/library/metadataQueue';
 import type { LibraryCollection, LibraryItem } from '../../src/lib/library/types';
 const item: LibraryItem = {
@@ -32,7 +32,24 @@ const folder = (id: string, parent: string | null = null, removed = false): Libr
   updated: 1,
   value: { name: id, parent, removed },
 });
-describe('automatic metadata and logical folders', () => {
+describe('automatic metadata and folders', () => {
+  it('counts documents by full directory path, skipping missing, trashed and root-level PDFs', () => {
+    const paper = (path: string) => ({ ...item, value: { ...item.value, path } });
+    const { roots, byPath } = directoryTree([
+      item,
+      paper('B/ML/p.pdf'),
+      paper('A/ML/q.pdf'),
+      paper('A/r.pdf'),
+      { ...paper('Old/s.pdf'), missing: true },
+      { ...item, value: { ...item.value, path: 'Trash/t.pdf', trashed: true } },
+    ]);
+    expect(roots.map((d) => [d.name, d.count])).toEqual([
+      ['A', 2],
+      ['B', 1],
+    ]);
+    expect(roots.map((d) => d.children[0].path)).toEqual(['A/ML/', 'B/ML/']);
+    expect(byPath.get('A/ML/')?.count).toBe(1);
+  });
   it('recognizes both old and newly discovered PDFs without explicit import', () => {
     expect(needsMetadata({}, '/vault', item, false)).toBe(true);
     const key = metadataJobKey('/vault', item);

@@ -272,6 +272,8 @@ pub fn run() {
             notes::save_markdown,
             library::library_snapshot,
             library::library_choose,
+            library::library_recent,
+            library::library_forget,
             library::library_update,
             library::library_history,
             library::library_restore_version,
